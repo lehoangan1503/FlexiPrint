@@ -46,20 +46,21 @@ import { updateBaseProduct } from "./base-products";
 import { printbelleProduct, printbelleSearch, type PbProduct } from "./printbelle";
 import { importPrintbelleKhuon, type PbKhuonImport } from "./printbelle-khuon";
 import { importMerchizeKhuon } from "./merchize-khuon";
+import { printwayLinks, printwayProduct, printwaySearch, printwayVariants, type PwDetail } from "./printway";
 import { ctUpload } from "./storage";
 import { connectTeeinblue, merchizeCatalog, merchizeProduct, teeinblueStatus, TEEINBLUE_CDN, type TibProduct } from "./teeinblue";
 import { ctServiceClient, type CtSession } from "./supabase";
 import { startBaseScenes } from "./base-scenes";
 
 const PER_PAGE = 24;
-const PROVIDER_NAME: Record<CtFulfillProvider, string> = { printbelle: "Printbelle", merchize: "Merchize" };
+const PROVIDER_NAME: Record<CtFulfillProvider, string> = { printbelle: "Printbelle", merchize: "Merchize", printway: "Printway" };
 
 function jsonError(message: string, status: number): NextResponse {
   return NextResponse.json({ error: message }, { status });
 }
 
 function asProvider(v: unknown): CtFulfillProvider | null {
-  return v === "printbelle" || v === "merchize" ? v : null;
+  return v === "printbelle" || v === "merchize" || v === "printway" ? v : null;
 }
 
 /** "Prinbelle" (an old hand-typed base) and "Printbelle" are the same fulfiller. */
@@ -67,6 +68,7 @@ function providerOf(name: string): CtFulfillProvider | null {
   const n = name.toLowerCase();
   if (/^prin?t?belle/.test(n)) return "printbelle";
   if (/^merchize/.test(n)) return "merchize";
+  if (/^printway/.test(n)) return "printway";
   return null;
 }
 
@@ -121,7 +123,7 @@ function minCost(costs: Array<number | null | undefined>): number | null {
 
 export async function importCatalog(s: CtSession, providerRaw: string | null, q: string, pageRaw: string | null, filterRaw: string | null = null): Promise<NextResponse> {
   const provider = asProvider(providerRaw);
-  if (!provider) return jsonError("provider = printbelle | merchize", 400);
+  if (!provider) return jsonError("provider = printbelle | merchize | printway", 400);
   const filter: CtFulfillCatalogFilter = filterRaw === "new" || filterRaw === "imported" ? filterRaw : "all";
   const page = Math.max(1, Math.min(500, Number(pageRaw) || 1));
   try {
@@ -163,7 +165,20 @@ export async function importCatalog(s: CtSession, providerRaw: string | null, q:
               printArea: p.printAreas?.[0] ? { width: p.printAreas[0].width, height: p.printAreas[0].height } : null,
             })),
           }))
-        : await merchizeCatalog(q, page, PER_PAGE);
+        : provider === "printway"
+          ? await printwaySearch(q, page, PER_PAGE).then((r) => ({
+              total: r.total,
+              items: r.list.map((p): Omit<CtFulfillCatalogItem, "existing" | "priceTable"> => ({
+                catalogId: p.productCode,
+                title: p.name,
+                image: p.mockupUrls?.[0] ?? null,
+                // The site's "from" price (Printway's lowest tier) — the import reads every variant's own cost.
+                cost: minCost(Object.values(p.displayPrice ?? {})),
+                variants: (p.option ?? []).reduce((n, o) => n * Math.max(1, o.values.length), 1),
+                printArea: null,
+              })),
+            }))
+          : await merchizeCatalog(q, page, PER_PAGE);
     const items = found.items.map((it) => {
       const had = existing.get(`${provider}:${it.catalogId.toUpperCase()}`);
       return withTable({ ...it, existing: had ? { id: had.id, name: had.name } : null });
@@ -272,6 +287,53 @@ async function fromPrintbelle(s: CtSession, folder: string, p: PbProduct): Promi
 }
 
 /**
+ * Printway → base config: the variants of the location it ships from by default (US/VN/EU…), cost = tier VIP1 (the
+ * highest of its 3 seller tiers — what a new account pays), size = every option but Color ("BLACK" / "M · FRONT").
+ * No order SKU / print area / weight without a seller token, no phôi zone: the khuôn + mockup files stay as Lark links.
+ */
+async function fromPrintway(s: CtSession, folder: string, p: PwDetail): Promise<{ name: string; config: Partial<CtBaseProductConfig>; location: string | null }> {
+  const { code, variants: raw } = await printwayVariants(p);
+  const variants: CtBaseVariant[] = raw.map((v) => {
+    const color = v.variant.find((x) => /^colou?r$/i.test(x.label))?.value;
+    const tiers = v.price.filter((t) => Number.isFinite(t.price));
+    return {
+      id: newId(),
+      size: v.variant.filter((x) => !/^colou?r$/i.test(x.label)).map((x) => x.value.name).join(" · "),
+      color: color?.name ?? "",
+      colorHex: color?.hex ?? null,
+      sku: "",
+      cost: (tiers.find((t) => t.tier === "VIP1") ?? tiers.sort((a, b) => b.price - a.price)[0])?.price ?? null,
+      weightG: null,
+      printArea: "",
+      printWidth: null,
+      printHeight: null,
+    };
+  });
+  const photos = await copyPictures(s.user.id, folder, p.mockupUrls ?? []);
+  const links = printwayLinks(p);
+  return {
+    name: nameOf(p.name),
+    location: code,
+    config: {
+      description: htmlText(p.description),
+      variants,
+      source: {
+        provider: "printway",
+        catalogId: p.productCode,
+        via: "printway",
+        teeinblueId: null,
+        importedAt: new Date().toISOString(),
+        photos,
+        links,
+        khuonIssue: links.length
+          ? "Printway để khuôn + mockup trên Lark (cần mở bằng trình duyệt) — tải file ở link dưới rồi làm khuôn tay, nhập vùng in px."
+          : "Printway không có link file khuôn — làm khuôn tay.",
+      },
+    },
+  };
+}
+
+/**
  * Merchize (read off Teeinblue) → base config. No phôi zone: the photos are kept, the preview is set by hand.
  * Teeinblue may give each variant its own print area (variant_printareas: "2-side Printed - 7x7 - front" 2100×6300):
  * the base's print areas are then one per face name (the size most variants use), and every variant keeps its own.
@@ -338,6 +400,11 @@ export async function importBase(s: CtSession, raw: unknown): Promise<NextRespon
       if (khuon.folderUrl && made.config.source) made.config.source = { ...made.config.source, links: [{ label: "Printbelle: khuôn + mẫu (Google Drive)", url: khuon.folderUrl }] };
       if (!templateId && made.config.source) made.config.source = { ...made.config.source, khuonIssue: khuon.note };
       note = `Import từ Printbelle (API) ${catalogId} · ${khuon.note}`;
+    } else if (provider === "printway") {
+      const product = await printwayProduct(catalogId);
+      const pw = await fromPrintway(s, folder, product);
+      made = pw;
+      note = `Import từ Printway (web API) ${catalogId}${pw.location ? ` · Made in ${pw.location}` : ""} · giá = tier VIP1 · chưa có SKU đặt hàng / vùng in (cần token Printway) · khuôn làm tay từ file Lark`;
     } else {
       const { product, created } = await merchizeProduct(catalogId);
       made = await fromTeeinblue(s, folder, catalogId, product);
@@ -397,14 +464,19 @@ export async function refreshFulfillerBase(s: CtSession, raw: unknown): Promise<
   const cfg = normalizeBaseConfig(base.config);
   const provider = cfg.source?.provider ?? (cfg.fulfillment.provider ? providerOf(cfg.fulfillment.provider) : null);
   const catalogId = cfg.source?.catalogId || cfg.fulfillment.catalogId;
-  if (!provider || !catalogId) return jsonError("Base này không làm từ Printbelle / Merchize", 400);
+  if (!provider || !catalogId) return jsonError("Base này không làm từ Printbelle / Merchize / Printway", 400);
   const day = new Date().toISOString().slice(0, 10);
-  const source: CtBaseSource = cfg.source ?? { provider, catalogId, via: provider === "merchize" ? "teeinblue" : "printbelle", teeinblueId: null, importedAt: "", photos: [] };
+  const source: CtBaseSource = cfg.source ?? { provider, catalogId, via: provider === "merchize" ? "teeinblue" : provider, teeinblueId: null, importedAt: "", photos: [] };
   try {
     let config: CtBaseProductConfig;
     let note: string;
     let phoi = false;
-    if (provider === "printbelle") {
+    if (provider === "printway") {
+      // Nothing to read automatically yet: the Lark links again (they may have moved).
+      const links = printwayLinks(await printwayProduct(catalogId));
+      note = links.length ? `${links.length} link file Printway` : "Printway không có link file";
+      config = normalizeBaseConfig({ ...cfg, source: { ...source, links: links.length ? links : source.links }, notes: `${cfg.notes}\n${day} lấy lại link Printway`.trim() });
+    } else if (provider === "printbelle") {
       const product = await printbelleProduct(catalogId);
       const folder = `printbelle-${catalogId.replace(/[^a-z0-9_-]+/gi, "_")}`;
       const [preview, khuon] = await Promise.all([

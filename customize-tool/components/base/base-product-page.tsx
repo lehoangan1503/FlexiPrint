@@ -19,7 +19,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import { AlertTriangle, ArrowLeft, CheckCircle2, ChevronDown, ChevronRight, Download, ExternalLink, Loader2, Plus, Save, Trash2, X } from "lucide-react";
 import { CT_CONFIG } from "../../config";
-import type { CtBaseProductConfig, CtBaseProductDetail, CtBaseScenesAuto, CtPriceRow, CtPriceTable, CtPriceTableConfig, CtPrintArea } from "../../types";
+import type { CtBaseProductConfig, CtBaseProductDetail, CtBaseScenesAuto, CtFulfillProvider, CtPriceRow, CtPriceTable, CtPriceTableConfig, CtPrintArea } from "../../types";
 import type { CtPrintTemplate } from "../../types/print";
 import { ctApi } from "../../lib/api-client";
 import { printApi } from "../../lib/print-api";
@@ -220,7 +220,7 @@ export function BaseProductView({ baseId }: { baseId: string }) {
     }, 5000);
     return () => window.clearInterval(t);
   }, [autoRunning, baseId]);
-  const fulfiller = !cfg ? null : cfg.source?.provider ?? (/^prin?t?belle/i.test(cfg.fulfillment.provider) ? "printbelle" : /^merchize/i.test(cfg.fulfillment.provider) ? "merchize" : null);
+  const fulfiller = !cfg ? null : cfg.source?.provider ?? (/^prin?t?belle/i.test(cfg.fulfillment.provider) ? "printbelle" : /^merchize/i.test(cfg.fulfillment.provider) ? "merchize" : /^printway/i.test(cfg.fulfillment.provider) ? "printway" : null);
   /** Printbelle: its khuôn (Template.tif, if the base has none) + its phôi with the overlay · Merchize: its PSD links. */
   const refreshFulfiller = async () => {
     setPbBusy(true);
@@ -337,7 +337,7 @@ export function BaseProductView({ baseId }: { baseId: string }) {
                 <div className="mt-3 rounded-md border bg-muted/30 p-2.5 text-xs text-muted-foreground">
                   <div>
                     Import từ <span className="font-medium text-foreground">{cfg.fulfillment.provider || cfg.source.provider}</span> · {cfg.source.catalogId}
-                    {cfg.source.via === "teeinblue" ? (cfg.source.teeinblueId ? ` · qua Teeinblue (base #${cfg.source.teeinblueId})` : "") : " · API Printbelle"}
+                    {cfg.source.via === "teeinblue" ? (cfg.source.teeinblueId ? ` · qua Teeinblue (base #${cfg.source.teeinblueId})` : "") : cfg.source.via === "printway" ? " · web Printway" : " · API Printbelle"}
                     {cfg.source.importedAt && ` · ${cfg.source.importedAt.slice(0, 10)}`}
                   </div>
                   {cfg.source.photos.length > 0 && (
@@ -516,7 +516,7 @@ export function BaseProductView({ baseId }: { baseId: string }) {
               title="Khuôn in + phôi"
               right={
                 <>
-                  {fulfiller && (
+                  {fulfiller && fulfiller !== "printway" && (
                     <CtButton
                       size="sm"
                       variant="outline"
@@ -564,7 +564,7 @@ export function BaseProductView({ baseId }: { baseId: string }) {
                   </div>
                   <PhoiRow
                     template={template}
-                    fulfiller={cfg.source ? { name: cfg.source.provider === "merchize" ? "Merchize" : "Printbelle", run: () => void phoiWork("AI đang làm phôi trơn theo phôi xưởng (~1 phút)…", () => printApi.fulfillerBlank(baseId)) } : null}
+                    fulfiller={cfg.source ? { name: cfg.source.provider === "merchize" ? "Merchize" : cfg.source.provider === "printway" ? "Printway" : "Printbelle", run: () => void phoiWork("AI đang làm phôi trơn theo phôi xưởng (~1 phút)…", () => printApi.fulfillerBlank(baseId)) } : null}
                     busy={phoiBusy}
                     onUpload={(f) => void phoiWork("Đang upload…", () => printApi.uploadBlank(template.id, f))}
                     onAi={() => void phoiWork("AI đang vẽ phôi (~1 phút)…", () => printApi.aiBlank(template.id, baseId))}
@@ -723,12 +723,12 @@ export function BaseProductView({ baseId }: { baseId: string }) {
  * A base without a khuôn that nobody confirmed needs none (2026-11-16, boss: "phải làm thông báo editor thấy báo dev"):
  * why the fulfiller's file gave none (source.khuonIssue), its links, a ready message for the dev, and the confirm button.
  */
-function NoKhuonWarning({ cfg, name, fulfiller, onNoKhuon }: { cfg: CtBaseProductConfig; name: string; fulfiller: "printbelle" | "merchize" | null; onNoKhuon: () => void }) {
+function NoKhuonWarning({ cfg, name, fulfiller, onNoKhuon }: { cfg: CtBaseProductConfig; name: string; fulfiller: CtFulfillProvider | null; onNoKhuon: () => void }) {
   const [copied, setCopied] = useState(false);
   const issue = cfg.source?.khuonIssue ?? null;
-  const who = fulfiller === "merchize" ? "Merchize" : "Printbelle";
+  const who = fulfiller === "merchize" ? "Merchize" : fulfiller === "printway" ? "Printway" : "Printbelle";
   const reason = issue ?? (fulfiller ? `Chưa lấy khuôn từ ${who} — bấm “Khuôn + phôi ${who}” ở trên.` : "Chọn khuôn ở trên hoặc tạo trong Quản lý khuôn.");
-  const links = (cfg.source?.links ?? []).filter((l) => /drive\.google|\.psd|\.tif/i.test(`${l.url} ${l.label}`));
+  const links = (cfg.source?.links ?? []).filter((l) => /drive\.google|larksuite|\.zip|\.psd|\.tif/i.test(`${l.url} ${l.label}`));
   const copy = async () => {
     const text = `Base “${name}” (${cfg.fulfillment.provider} ${cfg.fulfillment.catalogId}) chưa có khuôn: ${issue ?? reason}\n${window.location.href}${links.length ? `\nFile xưởng: ${links.map((l) => l.url).join(" · ")}` : ""}`;
     try {

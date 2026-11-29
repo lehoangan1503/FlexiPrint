@@ -142,7 +142,7 @@ What the web page does, a tool does — through the same handler, so the same ow
 - Product base page: update_base_product also print_areas (every side), cut (khuon | alpha | none, border, hanging
   hole), preview (photo url, box = where the sheet sits, overlay), fulfillment, notes; clone_base_product (Nhân bản —
   try a change without moving products on Shopify). Import (admin, ask first): list_fulfiller_catalog {provider
-  printbelle | merchize} → import_base_product (merchize needs teeinblue_connection); refresh_base_from_fulfiller
+  printbelle | merchize | printway} → import_base_product (merchize needs teeinblue_connection); refresh_base_from_fulfiller
   (Khuôn + phôi từ xưởng). Pictures (paid AI calls — the user's yes first): make_base_khuon_phoi (phôi trơn from the
   fulfiller's), base_scenes_auto {start: true} (the 3 ready backgrounds; without start = how it goes), make_base_scene
   {base_id, prompt | preset} → base_scene_status. Then base_preview_check / render_base_preview (a real design on a

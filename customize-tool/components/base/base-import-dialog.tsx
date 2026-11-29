@@ -21,6 +21,7 @@ import { CHECKER_STYLE, CtButton, CtInput, CtModal, CtTextarea } from "../ui";
 const PROVIDERS: Array<{ id: CtFulfillProvider; name: string; via: string }> = [
   { id: "printbelle", name: "Printbelle", via: "API Printbelle" },
   { id: "merchize", name: "Merchize", via: "qua Teeinblue" },
+  { id: "printway", name: "Printway", via: "web Printway" },
 ];
 
 function TeeinblueConnect({ status, onDone }: { status: CtTeeinblueStatus | null; onDone: (s: CtTeeinblueStatus) => void }) {

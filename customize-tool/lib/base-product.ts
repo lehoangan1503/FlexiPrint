@@ -107,13 +107,13 @@ export function normalizeBaseOptions(raw: unknown): CtBaseOption[] {
 function normalizeSource(raw: unknown): CtBaseSource | null {
   if (!raw || typeof raw !== "object") return null;
   const s = raw as Partial<Record<keyof CtBaseSource, unknown>>;
-  const provider = s.provider === "printbelle" || s.provider === "merchize" ? s.provider : null;
+  const provider = s.provider === "printbelle" || s.provider === "merchize" || s.provider === "printway" ? s.provider : null;
   const catalogId = str(s.catalogId, 120);
   if (!provider || !catalogId) return null;
   return {
     provider,
     catalogId,
-    via: s.via === "teeinblue" ? "teeinblue" : "printbelle",
+    via: s.via === "teeinblue" || s.via === "printway" ? s.via : "printbelle",
     teeinblueId: typeof s.teeinblueId === "number" && Number.isFinite(s.teeinblueId) ? s.teeinblueId : null,
     importedAt: str(s.importedAt, 40),
     photos: Array.isArray(s.photos) ? s.photos.filter((u): u is string => typeof u === "string" && /^https?:\/\//.test(u)).slice(0, 12) : [],

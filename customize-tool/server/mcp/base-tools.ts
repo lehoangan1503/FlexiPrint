@@ -61,12 +61,12 @@ export const CT_MCP_BASE_TOOLS: CtMcpTool[] = [
   {
     name: "list_fulfiller_catalog",
     description:
-      "The fulfiller's catalog the Product base page imports from (\"Import từ xưởng\"): provider printbelle (its own API) or merchize (through Teeinblue — needs teeinblue_connection). Each item: catalog id, title, cost, whether a base was made from it already and the price table its title fits. Read-only. Then import_base_product with an item's id (admin).",
+      "The fulfiller's catalog the Product base page imports from (\"Import từ xưởng\"): provider printbelle (its own API), printway (its website API: variants + cost, khuôn made by hand from its Lark files) or merchize (through Teeinblue — needs teeinblue_connection). Each item: catalog id, title, cost, whether a base was made from it already and the price table its title fits. Read-only. Then import_base_product with an item's id (admin).",
     inputSchema: {
       type: "object",
       properties: {
         ...OPT_TASK_ARG,
-        provider: { type: "string", description: "printbelle | merchize." },
+        provider: { type: "string", description: "printbelle | merchize | printway." },
         q: { type: "string", description: "Search words (title / id)." },
         page: { type: "number", description: "1, 2, … (default 1)." },
         filter: { type: "string", description: "all (default) | new (no base yet) | imported (made into a base)." },
@@ -87,7 +87,7 @@ export const CT_MCP_BASE_TOOLS: CtMcpTool[] = [
       type: "object",
       properties: {
         ...OPT_TASK_ARG,
-        provider: { type: "string", description: "printbelle | merchize." },
+        provider: { type: "string", description: "printbelle | merchize | printway." },
         catalog_id: { type: "string", description: "The item's id from list_fulfiller_catalog." },
         title: { type: "string", description: "The catalog title (merchize: the base is named after it)." },
       },

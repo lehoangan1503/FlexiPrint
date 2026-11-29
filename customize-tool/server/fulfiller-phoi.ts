@@ -30,7 +30,7 @@ import type { CtServiceClient, CtSession, CtSupabase } from "./supabase";
 
 type Db = CtSupabase | CtServiceClient;
 
-const PROVIDER: Record<string, string> = { merchize: "Merchize", printbelle: "Printbelle" };
+const PROVIDER: Record<string, string> = { merchize: "Merchize", printbelle: "Printbelle", printway: "Printway" };
 
 export function fulfillerName(cfg: CtBaseProductConfig): string | null {
   return cfg.source ? (PROVIDER[cfg.source.provider] ?? cfg.source.provider) : null;

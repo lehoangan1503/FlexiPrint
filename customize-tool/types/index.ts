@@ -1837,9 +1837,10 @@ export interface CtBaseProductFulfillment {
 /**
  * Fulfillers a product base can be imported from (asked 2026-11-11, like Teeinblue's "Import products from
  * API-integrated Fulfillment"): Printbelle through its public catalog API, Merchize through Teeinblue (Merchize has
- * no public catalog API; flexi2 imports it on the Teeinblue portal, reads it, then archives that Teeinblue copy).
+ * no public catalog API; flexi2 imports it on the Teeinblue portal, reads it, then archives that Teeinblue copy),
+ * Printway (2026-11-29) through the open API its website reads (server/printway.ts).
  */
-export type CtFulfillProvider = "printbelle" | "merchize";
+export type CtFulfillProvider = "printbelle" | "merchize" | "printway";
 
 /**
  * One row of choices the customer picks on Shopify (2026-11-24: the base owns its variants): "Material" →
@@ -1874,8 +1875,8 @@ export interface CtBaseVariant {
 export interface CtBaseSource {
   provider: CtFulfillProvider;
   catalogId: string;
-  /** "printbelle" = Printbelle's own API · "teeinblue" = read off a Teeinblue product base (teeinblueId). */
-  via: "printbelle" | "teeinblue";
+  /** "printbelle" / "printway" = that fulfiller's own API · "teeinblue" = read off a Teeinblue product base (teeinblueId). */
+  via: "printbelle" | "teeinblue" | "printway";
   teeinblueId: number | null;
   importedAt: string;
   /** The fulfiller's product photos, copied to our storage. */

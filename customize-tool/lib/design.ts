@@ -46,7 +46,7 @@ import { defaultMaterialConfig, normalizeMaterialConfig } from "./materials";
 import { defaultScene, normalizeScene } from "./scene";
 import { isPrintKind, normalizePrintSpec } from "./print-template";
 import { normalizePrintAssembly } from "./assembly";
-import { DEFAULT_CUSTOMER_NOTE, normalizeCustomerNote, normalizeDeployDraft } from "./deploy-draft";
+import { DEFAULT_CUSTOMER_NOTE, DEFAULT_CUSTOMER_PHOTO, normalizeCustomerNote, normalizeCustomerPhoto, normalizeDeployDraft } from "./deploy-draft";
 import { CT_MOCKUP_BLOCK_REFS_MAX, mockupBlocksOf, mockupRefList } from "./mockup-prompt";
 import { idList } from "./deploy-media";
 
@@ -321,6 +321,7 @@ export function defaultProductConfig(): CtProductConfig {
     mockupOff: [],
     deployDraft: null,
     customerNote: { ...DEFAULT_CUSTOMER_NOTE },
+    customerPhoto: { ...DEFAULT_CUSTOMER_PHOTO },
   };
 }
 
@@ -416,6 +417,7 @@ export function normalizeProductConfig(raw: Partial<CtProductConfig> | null | un
     mockupOff: idList(raw?.mockupOff),
     deployDraft: normalizeDeployDraft(raw?.deployDraft),
     customerNote: normalizeCustomerNote(raw?.customerNote),
+    customerPhoto: normalizeCustomerPhoto(raw?.customerPhoto),
   };
 }
 

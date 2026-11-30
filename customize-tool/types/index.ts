@@ -929,6 +929,8 @@ export interface CtProductConfig {
   deployDraft: CtDeployDraft | null;
   /** A box on the Shopify product page for the customer to type a note (not printed) — set by Lưu nháp / deploy. */
   customerNote: CtCustomerNote;
+  /** A photo upload button on the Shopify product page (nothing drawn, the photo's link goes with the order). */
+  customerPhoto: CtCustomerPhoto;
 }
 
 /** CtProductConfig.deployDraft */
@@ -954,6 +956,17 @@ export interface CtCustomerNote {
   placeholder: string;
   required: boolean;
   maxChars: number;
+}
+
+/**
+ * CtProductConfig.customerPhoto (asked 2026-11-30, Trang's pet blankets sold as plain products): an upload button on
+ * the product page, beside the note box. The photo goes to flexi2 storage as it is — no AI, no preview, nothing drawn —
+ * and its link goes in the order line as the property named `label`; a designer makes the print by hand.
+ */
+export interface CtCustomerPhoto {
+  enabled: boolean;
+  label: string;
+  required: boolean;
 }
 
 /** CtProductConfig.previewBox — the sheet's box (photo px, like CtBaseProductConfig.preview.box) on the photo `url`. */
@@ -1175,7 +1188,7 @@ export interface CtMockupEdit {
 }
 
 /** What a published template carries (no design samples). */
-export type CtPublicProductConfig = Omit<CtProductConfig, "samples" | "printGuide" | "artworkRevision" | "artworkLink" | "placement" | "baseFrameId" | "previewBox" | "mockupBlocks" | "mockupBaseRefs" | "mockupVary" | "mockupOrder" | "mockupOff" | "deployDraft" | "customerNote">;
+export type CtPublicProductConfig = Omit<CtProductConfig, "samples" | "printGuide" | "artworkRevision" | "artworkLink" | "placement" | "baseFrameId" | "previewBox" | "mockupBlocks" | "mockupBaseRefs" | "mockupVary" | "mockupOrder" | "mockupOff" | "deployDraft" | "customerNote" | "customerPhoto">;
 
 /**
  * What a ct_products row is (migration 031, asked 2026-11-07 — Teeinblue's Artwork / Campaign):
@@ -2264,6 +2277,8 @@ export interface CtUpdateProductBody {
   deployDraft?: Omit<CtDeployDraft, "savedAt"> | null;
   /** CtProductConfig.customerNote */
   customerNote?: CtCustomerNote;
+  /** CtProductConfig.customerPhoto */
+  customerPhoto?: CtCustomerPhoto;
 }
 
 /** POST products/:id/multi-photo */
@@ -2723,6 +2738,8 @@ export interface CtDeployBody {
   customerPhoi?: boolean;
   /** CtProductConfig.customerNote to store and put on the product page; absent = keep the product's. */
   customerNote?: CtCustomerNote;
+  /** CtProductConfig.customerPhoto to store and put on the product page; absent = keep the product's. */
+  customerPhoto?: CtCustomerPhoto;
   /** Images added by hand on Shopify (not FlexiPrint mockups) to take off; the rest of those stay after the mockups. */
   removeShopifyMediaIds?: string[];
 }

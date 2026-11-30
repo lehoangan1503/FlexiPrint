@@ -33,7 +33,7 @@ import { defaultScenes, splitScenes } from "../../lib/mockup-scenes";
 import { ensureVersionPhoi, jobName } from "../version-phoi";
 import { normalizeProductConfig, normalizeRegion } from "../../lib/design";
 import { isAiStyleRef } from "../../lib/photo-styles";
-import { liveDraft, normalizeCustomerNote, normalizeDeployDraft } from "../../lib/deploy-draft";
+import { liveDraft, normalizeCustomerNote, normalizeCustomerPhoto, normalizeDeployDraft } from "../../lib/deploy-draft";
 import { CT_SKU_FORMAT, normalizeSku, skuProblem } from "../../lib/sku";
 import { autoTags, manualTags } from "../../lib/auto-tags";
 import { skuTwins, twinProblem } from "../sku-twins";
@@ -210,6 +210,11 @@ const DRAFT_PROPS = {
     description:
       'A text box on the Shopify product page for the customer (NOT printed — for a printed name / text add an editable text layer to the artwork): {"enabled": true, "label": "Gift message" (shown above the box and the order line\'s name for it), "placeholder": "…", "required": true = Add to cart waits until it is filled, "max_chars": 250}. {"enabled": false} = no box. Goes up on the next deploy.',
   },
+  customer_photo: {
+    type: "object",
+    description:
+      "A photo upload button on the Shopify product page (for a PLAIN product: no photo layer in the artwork — nothing is drawn, no AI, no preview): the photo is kept as it is and its link goes in the order line, a designer makes the print by hand. {\"enabled\": true, \"label\": \"Your pet’s photo\" (shown above the button and the order line’s name for it), \"required\": true = Add to cart waits for it}. {\"enabled\": false} = no button. Goes up on the next deploy.",
+  },
 } as const;
 
 /** Merge the given deploy fields into the product's saved draft (Lưu nháp) and / or its customer note box. */
@@ -232,7 +237,9 @@ async function saveDraft(db: CtServiceClient, product: CtProduct, args: Record<s
   });
   const n = args.customer_note && typeof args.customer_note === "object" ? (args.customer_note as Record<string, unknown>) : null;
   const customerNote = n ? normalizeCustomerNote({ ...cfg.customerNote, ...n, ...(n.max_chars !== undefined ? { maxChars: Number(n.max_chars) } : {}) }) : cfg.customerNote;
-  const config = { ...cfg, deployDraft: draft ?? old, customerNote };
+  const p = args.customer_photo && typeof args.customer_photo === "object" ? (args.customer_photo as Record<string, unknown>) : null;
+  const customerPhoto = p ? normalizeCustomerPhoto({ ...cfg.customerPhoto, ...p }) : cfg.customerPhoto;
+  const config = { ...cfg, deployDraft: draft ?? old, customerNote, customerPhoto };
   const { data, error } = await db.from(CT_TABLES.products).update({ config }).eq("id", product.id).select("*").single<CtProduct>();
   if (error || !data) throw new Error(error?.message ?? "Could not save the draft");
   return data;
@@ -336,6 +343,7 @@ export const CT_MCP_DEPLOY_TOOLS: CtMcpTool[] = [
         lastContent: st.content ? { title: st.content.title, descriptionHtml: st.content.descriptionHtml } : null,
         draft: draft ? { ...draft, note: "Saved ahead (save_deploy_draft / the Deploy page's Lưu nháp): deploy_product uses it for what you leave out." } : null,
         customerNote: normalizeProductConfig(product.config).customerNote,
+        customerPhoto: normalizeProductConfig(product.config).customerPhoto,
         missing: blockers(st, { kind: product.kind ?? "artwork", sku: product.sku ?? null, tableId, title, descriptionHtml, mediaIds: defaultMedia(st, product) }),
         next: "Fill what is missing (title + description_html in US English per the content rules; a price table that fits (none fits → ask the user; create_price_table only with their yes); make_product_mockups when there is none), then deploy_product. Collections: reuse the store's — the suggested ones fit the title; a smart (rule-based) one is joined through its rules (the deploy adds the tag / type), so pick it like any other. None fits → create_shopify_collection {title, product_id} (a title already there is reused, never a twin). shopify.handAdded = pictures added by hand on Shopify (not FlexiPrint mockups): they stay after the mockups unless deploy_product remove_shopify_media_ids names them. customerPhoi.applies = the product has a customer photo redrawn by an AI style: customer_phoi true on deploy_product = the Deploy page's \"Phôi AI có ảnh khách\" (the preview shows the AI phôi with the customer's photo).",
       });
@@ -419,7 +427,7 @@ export const CT_MCP_DEPLOY_TOOLS: CtMcpTool[] = [
         blocks: Array.isArray(args.mockup_blocks) && args.mockup_blocks.length ? args.mockup_blocks : undefined,
         scenes: typeof args.mockup_scenes === "string" && args.mockup_scenes.trim() ? args.mockup_scenes : undefined,
       });
-      if (str(args.title) || str(args.description_html) || args.customer_note) product = await saveDraft(db, product, args);
+      if (str(args.title) || str(args.description_html) || args.customer_note || args.customer_photo) product = await saveDraft(db, product, args);
       await progress(db, task?.id, `Đã tạo sản phẩm “${product.name}” từ artwork “${artwork.name}” trên ${base.name}`);
       return json({ product_id: product.id, editor: `${siteUrl()}${CT_CONFIG.basePath}/${product.id}`, next: "make_product_mockups on product_id, then check_deploy / deploy_product." });
     },
@@ -908,6 +916,7 @@ export const CT_MCP_DEPLOY_TOOLS: CtMcpTool[] = [
         collection_ids: { type: "array", items: { type: "string" }, description: "gid://shopify/Collection/… from check_deploy, smart ones too (default: the ones that fit the title)." },
         primary_collection_id: { type: "string", description: "The breadcrumb collection (one of collection_ids)." },
         customer_note: { ...DRAFT_PROPS.customer_note, description: `${DRAFT_PROPS.customer_note.description.replace(" Goes up on the next deploy.", "")} Default: the product's (check_deploy customerNote).` },
+        customer_photo: { ...DRAFT_PROPS.customer_photo, description: `${DRAFT_PROPS.customer_photo.description.replace(" Goes up on the next deploy.", "")} Default: the product's (check_deploy customerPhoto).` },
         remove_shopify_media_ids: { type: "array", items: { type: "string" }, description: "Pictures added by hand on Shopify to take off (check_deploy shopify.handAdded ids, gid://shopify/MediaImage/…); the others stay after the mockups." },
         customer_phoi: { type: "boolean", description: "Only when check_deploy customerPhoi.applies: true = the preview shows the AI phôi with the customer's photo (the Deploy page's tick). Default: the product's." },
       },
@@ -918,7 +927,8 @@ export const CT_MCP_DEPLOY_TOOLS: CtMcpTool[] = [
       const opened = await openProduct(ctx, args);
       const { db, task, s } = opened;
       // A customer note box given here is kept on the product (like the Deploy page's tick), then deployed with it.
-      const product = args.customer_note && typeof args.customer_note === "object" ? await saveDraft(db, opened.product, { customer_note: args.customer_note }) : opened.product;
+      const boxes = { ...(args.customer_note && typeof args.customer_note === "object" ? { customer_note: args.customer_note } : {}), ...(args.customer_photo && typeof args.customer_photo === "object" ? { customer_photo: args.customer_photo } : {}) };
+      const product = Object.keys(boxes).length ? await saveDraft(db, opened.product, boxes) : opened.product;
       const st = await deployState(db, s, product);
       // What the agent leaves out comes from the draft saved ahead (save_deploy_draft / Lưu nháp).
       const draft = liveDraft(product);

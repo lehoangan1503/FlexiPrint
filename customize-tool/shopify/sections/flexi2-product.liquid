@@ -49,6 +49,11 @@
     types goes in the order line under its label; never printed. required = Add to cart waits for it (storefront initNote).
   endcomment
   assign ct_note = product.metafields.customize_tool.customer_note.value
+  comment
+    The customer photo button (deploy sets customize_tool.customer_photo, asked 2026-11-30): the photo is uploaded to
+    flexi2 as it is (no AI, nothing drawn) and its link goes in the order line under its label (storefront initPhoto).
+  endcomment
+  assign ct_photo = product.metafields.customize_tool.customer_photo.value
   assign is_custom = false
   if ct_id != blank and api_base != blank and ct_static != true
     assign is_custom = true
@@ -281,6 +286,20 @@
       {%- elsif ct_static == true and ct_static_print != blank -%}
         <input type="hidden" name="properties[_ct_print]" value="{{ ct_static_print | escape }}">
         <input type="hidden" name="properties[_ct_template]" value="{{ ct_id | escape }}@static">
+      {%- endif -%}
+
+      {%- if ct_photo.label != blank and ct_id != blank and api_base != blank -%}
+        <div class="ct-upload" data-ct-upload-box data-upload-url="{{ api_base }}/api/customize-tool/public/uploads/{{ ct_id | url_encode }}" data-label="{{ ct_photo.label | escape }}"{% if ct_photo.required %} data-required="true"{% endif %}>
+          <span class="ct-note__label">
+            {{ ct_photo.label | escape }}{% if ct_photo.required %} <span class="ct-note__req" aria-hidden="true">*</span>{% endif %}
+          </span>
+          <label class="ct-upload__drop">
+            <input type="file" accept="image/jpeg,image/png,image/webp" class="ct-upload__file" data-ct-upload-file>
+            <img class="ct-upload__thumb" alt="" hidden data-ct-upload-thumb>
+            <span class="ct-upload__text" data-ct-upload-text>Upload a photo</span>
+          </label>
+          <input type="hidden" name="properties[{{ ct_photo.label | escape }}]" value="" data-ct-upload-value disabled>
+        </div>
       {%- endif -%}
 
       {%- if ct_note.label != blank -%}

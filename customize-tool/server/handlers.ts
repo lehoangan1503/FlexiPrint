@@ -37,7 +37,7 @@ import type {
 } from "../types";
 import { normalizeProductConfig, normalizeRegion, normalizeSamples } from "../lib/design";
 import { CT_DEPLOY_MEDIA_MAX, defaultDeployMedia, effectivePicks, idList, picksAfterDeploy } from "../lib/deploy-media";
-import { normalizeCustomerNote, normalizeDeployDraft } from "../lib/deploy-draft";
+import { normalizeCustomerNote, normalizeCustomerPhoto, normalizeDeployDraft } from "../lib/deploy-draft";
 import { CT_SKU_FORMAT, normalizeSku, skuProblem } from "../lib/sku";
 import { skuTwins, twinProblem } from "./sku-twins";
 import { ctServiceClient, type CtServiceClient, type CtSession } from "./supabase";
@@ -325,12 +325,13 @@ export async function updateProduct(s: CtSession, productId: string, body: CtUpd
     patch.config = { ...cfg, ...(body.mockupOrder !== undefined ? { mockupOrder: idList(body.mockupOrder) } : {}), ...(body.mockupOff !== undefined ? { mockupOff: idList(body.mockupOff) } : {}) };
   }
   // The Deploy page's Lưu nháp (asked 2026-11-20): the draft (null = drop it) and / or the customer note box.
-  if (body.deployDraft !== undefined || body.customerNote !== undefined) {
+  if (body.deployDraft !== undefined || body.customerNote !== undefined || body.customerPhoto !== undefined) {
     const cfg = patch.config ?? normalizeProductConfig(product.config);
     patch.config = {
       ...cfg,
       ...(body.deployDraft !== undefined ? { deployDraft: body.deployDraft === null ? null : normalizeDeployDraft({ ...body.deployDraft, savedAt: new Date().toISOString() }) } : {}),
       ...(body.customerNote !== undefined ? { customerNote: normalizeCustomerNote(body.customerNote) } : {}),
+      ...(body.customerPhoto !== undefined ? { customerPhoto: normalizeCustomerPhoto(body.customerPhoto) } : {}),
     };
   }
   if (typeof body.name === "string" && body.name.trim()) patch.name = body.name.trim();
@@ -418,6 +419,7 @@ export async function saveDesign(s: CtSession, productId: string, body: CtSaveDe
             // Set by the deploy page's Lưu nháp / deploy (PATCH products/:id deployDraft / customerNote).
             deployDraft: normalizeProductConfig(owned.config).deployDraft,
             customerNote: normalizeProductConfig(owned.config).customerNote,
+            customerPhoto: normalizeProductConfig(owned.config).customerPhoto,
           },
           owned,
         ),
@@ -587,6 +589,7 @@ export function readDeployBody(raw: unknown): CtDeployBody | null {
     shopifyProductId: typeof b.shopifyProductId === "string" && /^gid:\/\/shopify\/Product\/\d+$/.test(b.shopifyProductId) ? b.shopifyProductId : null,
     ...(typeof b.customerPhoi === "boolean" ? { customerPhoi: b.customerPhoi } : {}),
     ...(b.customerNote && typeof b.customerNote === "object" ? { customerNote: normalizeCustomerNote(b.customerNote) } : {}),
+    ...(b.customerPhoto && typeof b.customerPhoto === "object" ? { customerPhoto: normalizeCustomerPhoto(b.customerPhoto) } : {}),
     ...(Array.isArray(b.removeShopifyMediaIds) ? { removeShopifyMediaIds: strings(b.removeShopifyMediaIds, 100).filter((id) => /^gid:\/\/shopify\/\w+\/\d+$/.test(id)) } : {}),
   };
 }
@@ -650,11 +653,12 @@ export async function runDeploy(s: CtSession, product: CtProduct, body: CtDeploy
   }
 
   // 0. The deploy page's "Phôi AI có ảnh khách" tick goes in the product before its template is made.
-  if (typeof body.customerPhoi === "boolean" || body.customerNote) {
+  if (typeof body.customerPhoi === "boolean" || body.customerNote || body.customerPhoto) {
     const config = {
       ...normalizeProductConfig(product.config),
       ...(typeof body.customerPhoi === "boolean" ? { customerPhoi: body.customerPhoi } : {}),
       ...(body.customerNote ? { customerNote: body.customerNote } : {}),
+      ...(body.customerPhoto ? { customerPhoto: body.customerPhoto } : {}),
     };
     const { error: cfgErr } = await s.supabase.from(CT_TABLES.products).update({ config }).eq("id", productId);
     if (cfgErr) return { error: cfgErr.message, status: 500 };
@@ -701,6 +705,7 @@ export async function runDeploy(s: CtSession, product: CtProduct, body: CtDeploy
       templateUrl: pub.cdnUrl,
       staticPrintUrl,
       customerNote: normalizeProductConfig(product.config).customerNote,
+      customerPhoto: normalizeProductConfig(product.config).customerPhoto,
     });
   } catch (e) {
     const msg = e instanceof Error ? e.message : "Deploy Shopify thất bại";

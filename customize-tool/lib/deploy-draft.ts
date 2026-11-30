@@ -10,9 +10,10 @@
  * customize_tool.customer_note); the order line gets what the customer typed under the box's label. Not printed.
  */
 
-import type { CtCustomerNote, CtDeployDraft, CtProduct, CtShopifyStatus } from "../types";
+import type { CtCustomerNote, CtCustomerPhoto, CtDeployDraft, CtProduct, CtShopifyStatus } from "../types";
 
 export const DEFAULT_CUSTOMER_NOTE: CtCustomerNote = { enabled: false, label: "Note", placeholder: "", required: false, maxChars: 250 };
+export const DEFAULT_CUSTOMER_PHOTO: CtCustomerPhoto = { enabled: false, label: "Your photo", required: true };
 
 const STATUSES: CtShopifyStatus[] = ["ACTIVE", "DRAFT", "ARCHIVED"];
 const COLLECTION = /^gid:\/\/shopify\/Collection\/\d+$/;
@@ -48,6 +49,14 @@ export function normalizeCustomerNote(raw: unknown): CtCustomerNote {
   const label = text(n.label, 60).replace(/^_+/, "").replace(/[[\]]/g, "") || DEFAULT_CUSTOMER_NOTE.label;
   const maxChars = typeof n.maxChars === "number" && Number.isFinite(n.maxChars) ? Math.min(2000, Math.max(1, Math.round(n.maxChars))) : DEFAULT_CUSTOMER_NOTE.maxChars;
   return { enabled: n.enabled === true, label, placeholder: text(n.placeholder, 200), required: n.required === true, maxChars };
+}
+
+export function normalizeCustomerPhoto(raw: unknown): CtCustomerPhoto {
+  if (!raw || typeof raw !== "object") return { ...DEFAULT_CUSTOMER_PHOTO };
+  const n = raw as Partial<CtCustomerPhoto>;
+  // The label names the order line's property: a leading "_" would hide it from the order.
+  const label = text(n.label, 60).replace(/^_+/, "").replace(/[[\]]/g, "") || DEFAULT_CUSTOMER_PHOTO.label;
+  return { enabled: n.enabled === true, label, required: n.required !== false };
 }
 
 /** The product's draft while it is newer than its last deploy; null = use the Shopify product / the defaults. */

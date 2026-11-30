@@ -16,6 +16,7 @@
 import type {
   CtAsset,
   CtCustomerNote,
+  CtCustomerPhoto,
   CtShopifyCollection,
   CtShopifyCollectionRule,
   CtBaseOption,
@@ -253,6 +254,8 @@ export interface ShopifyDeployInput {
   staticPrintUrl: string | null;
   /** The customer note box (metafield customize_tool.customer_note, read by flexi2-product.liquid); off = removed. */
   customerNote?: CtCustomerNote;
+  /** The customer photo button (metafield customize_tool.customer_photo, read by flexi2-product.liquid); off = removed. */
+  customerPhoto?: CtCustomerPhoto;
 }
 
 interface ExistingProduct {
@@ -381,6 +384,10 @@ export async function deployToShopify(st: ShopifyStore, input: ShopifyDeployInpu
             },
           ]
         : []),
+      // The customer photo button (asked 2026-11-30): uploaded as is, its link goes in the order line.
+      ...(input.customerPhoto?.enabled
+        ? [{ namespace: CT_METAFIELD_NS, key: "customer_photo", type: "json", value: JSON.stringify({ label: input.customerPhoto.label, required: input.customerPhoto.required }) }]
+        : []),
     ],
     collections: picked.filter((c) => !c.smart).map((c) => c.id),
     ...(manageMedia ? { files: [...files, ...foreign] } : {}),
@@ -427,6 +434,14 @@ export async function deployToShopify(st: ShopifyStore, input: ShopifyDeployInpu
       st,
       `mutation($m: [MetafieldIdentifierInput!]!) { metafieldsDelete(metafields: $m) { userErrors { field message } } }`,
       { m: [{ ownerId: p.id, namespace: CT_METAFIELD_NS, key: "breadcrumb_collection" }] },
+    ).catch(() => undefined);
+  }
+
+  if (!input.customerPhoto?.enabled && existing) {
+    await gql<{ metafieldsDelete: { userErrors: UserError[] } }>(
+      st,
+      `mutation($m: [MetafieldIdentifierInput!]!) { metafieldsDelete(metafields: $m) { userErrors { field message } } }`,
+      { m: [{ ownerId: p.id, namespace: CT_METAFIELD_NS, key: "customer_photo" }] },
     ).catch(() => undefined);
   }
 

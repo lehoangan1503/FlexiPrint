@@ -20,6 +20,7 @@ import type {
   CtBaseProductRow,
   CtAsset,
   CtCustomerNote,
+  CtCustomerPhoto,
   CtDeployResponse,
   CtPriceTable,
   CtProduct,
@@ -39,7 +40,7 @@ import { isAiStyleRef } from "../../lib/photo-styles";
 import { suggestCollections } from "../../lib/collections";
 import { effectivePicks, pickedMockups, productMockups, type CtMockupPicks } from "../../lib/deploy-media";
 import { normalizeProductConfig } from "../../lib/design";
-import { DEFAULT_CUSTOMER_NOTE, liveDraft } from "../../lib/deploy-draft";
+import { DEFAULT_CUSTOMER_NOTE, DEFAULT_CUSTOMER_PHOTO, liveDraft } from "../../lib/deploy-draft";
 import { normalizeSku, shopifyHandle, skuProblem, twinProblem, variantSku } from "../../lib/sku";
 import { autoTags, manualTags } from "../../lib/auto-tags";
 import { SortableMockups } from "../sortable-mockups";
@@ -99,6 +100,8 @@ export function DeployPage({ productId }: { productId: string }) {
   const [multiError, setMultiError] = useState<string | null>(null);
   // The customer note box on the Shopify page (asked 2026-11-20) and the Lưu nháp state.
   const [note, setNote] = useState<CtCustomerNote>({ ...DEFAULT_CUSTOMER_NOTE });
+  // The customer photo button (2026-11-30): uploaded as is, its link in the order.
+  const [photo, setPhoto] = useState<CtCustomerPhoto>({ ...DEFAULT_CUSTOMER_PHOTO });
   const [savingDraft, setSavingDraft] = useState(false);
   const [draftAt, setDraftAt] = useState<string | null>(null);
   /** The SKU box (its own field, asked 2026-11-24): what is typed, saved on blur / Enter / before a deploy. */
@@ -142,6 +145,7 @@ export function DeployPage({ productId }: { productId: string }) {
         setCustomerPhoi(b.product.config?.customerPhoi === true);
         setMultiPhoto(b.product.config?.multiPhoto === true);
         setNote(normalizeProductConfig(b.product.config).customerNote);
+        setPhoto(normalizeProductConfig(b.product.config).customerPhoto);
         setTables(list);
         setInfo(shop);
         setCollections(cols);
@@ -314,6 +318,7 @@ export function DeployPage({ productId }: { productId: string }) {
         primaryCollectionId: primary && picked.includes(primary) ? primary : (picked[0] ?? null),
         ...(aiPhoto ? { customerPhoi } : {}),
         customerNote: note,
+        customerPhoto: photo,
       });
       setDraftAt(null);
       setResult(r);
@@ -343,6 +348,7 @@ export function DeployPage({ productId }: { productId: string }) {
           primaryCollectionId: primary && picked.includes(primary) ? primary : (picked[0] ?? null),
         },
         customerNote: note,
+        customerPhoto: photo,
       });
       setBundle({ ...bundle, product: p });
       setDraftAt(normalizeProductConfig(p.config).deployDraft?.savedAt ?? new Date().toISOString());
@@ -625,6 +631,25 @@ export function DeployPage({ productId }: { productId: string }) {
               {multiError && <Notice level="warn" text={multiError} />}
             </Card>
           )}
+
+          <Card title="Nút tải ảnh cho khách">
+            <CtCheckbox
+              checked={photo.enabled}
+              onChange={(enabled) => setPhoto({ ...photo, enabled })}
+              label="Hiện nút cho khách tải ảnh lên trên trang Shopify"
+              hint="Dùng cho sản phẩm thường (không có ô ảnh trong artwork): khách tải ảnh lên, ảnh giữ nguyên, không AI, không vẽ lên xem trước — link ảnh nằm trong đơn hàng, designer làm file in tay. Có hiệu lực từ lần deploy sau."
+            />
+            {photo.enabled && (
+              <div className="grid gap-3 sm:grid-cols-2">
+                <CtField label="Tên nút (khách thấy, tiếng Anh)">
+                  <CtInput value={photo.label} onChange={(e) => setPhoto({ ...photo, label: e.target.value })} placeholder="Your pet's photo" />
+                </CtField>
+                <div className="flex items-end pb-1">
+                  <CtCheckbox checked={photo.required} onChange={(required) => setPhoto({ ...photo, required })} label="Bắt buộc tải ảnh mới Add to cart được" />
+                </div>
+              </div>
+            )}
+          </Card>
 
           <Card title="Ô ghi chú cho khách">
             <CtCheckbox

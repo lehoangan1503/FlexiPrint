@@ -67,6 +67,87 @@ function updateHeaderBubble(sections: Record<string, string | null> | undefined)
 // ---------------------------------------------------------------------------
 
 /**
+ * The customer photo button (asked 2026-11-30, sections/flexi2-product.liquid [data-ct-upload-box]): the photo is sent
+ * as it is to flexi2 (public/uploads, kind photo — no AI, nothing drawn) and its link fills the hidden order property.
+ * Add to cart waits while it uploads, and while a required one is empty. Capture phase, before the Customizer's submit.
+ */
+export function initPhoto(root: HTMLElement, form: HTMLFormElement): void {
+  const box = root.querySelector<HTMLElement>("[data-ct-upload-box]");
+  const file = box?.querySelector<HTMLInputElement>("[data-ct-upload-file]");
+  const value = box?.querySelector<HTMLInputElement>("[data-ct-upload-value]");
+  const thumb = box?.querySelector<HTMLImageElement>("[data-ct-upload-thumb]");
+  const text = box?.querySelector<HTMLElement>("[data-ct-upload-text]");
+  const url = box?.dataset.uploadUrl;
+  if (!box || !file || !value || !url) return;
+  const errorBox = root.querySelector<HTMLElement>("[data-ct-cart-error]");
+  let busy: Promise<void> | null = null;
+  const fail = (msg: string) => {
+    if (!errorBox) return;
+    errorBox.textContent = msg;
+    errorBox.dataset.ctPhotoError = "1";
+    errorBox.hidden = false;
+  };
+  file.addEventListener("change", () => {
+    const f = file.files?.[0];
+    if (!f) return;
+    box.classList.remove("is-missing");
+    box.classList.add("is-busy");
+    if (errorBox?.dataset.ctPhotoError) {
+      errorBox.hidden = true;
+      delete errorBox.dataset.ctPhotoError;
+    }
+    value.value = "";
+    value.disabled = true;
+    if (thumb) {
+      thumb.src = URL.createObjectURL(f);
+      thumb.hidden = false;
+    }
+    if (text) text.textContent = "Uploading…";
+    const body = new FormData();
+    body.append("file", f);
+    body.append("kind", "photo");
+    busy = (async () => {
+      try {
+        const res = await fetch(url, { method: "POST", body, mode: "cors" });
+        const json = (await res.json().catch(() => null)) as { url?: string; error?: string } | null;
+        if (!res.ok || !json?.url) throw new Error(json?.error || "Upload failed — please try again.");
+        value.value = json.url;
+        value.disabled = false;
+        if (text) text.textContent = f.name;
+      } catch (e) {
+        if (thumb) thumb.hidden = true;
+        if (text) text.textContent = "Upload a photo";
+        file.value = "";
+        fail(e instanceof Error ? e.message : String(e));
+      } finally {
+        box.classList.remove("is-busy");
+        busy = null;
+      }
+    })();
+  });
+  form.addEventListener(
+    "submit",
+    (e) => {
+      if (busy) {
+        e.preventDefault();
+        e.stopImmediatePropagation();
+        const button = (e.submitter as HTMLButtonElement | null) ?? null;
+        // Sent again once the photo is up.
+        void busy.then(() => (value.value ? form.requestSubmit(button ?? undefined) : undefined));
+        return;
+      }
+      if (value.value || box.dataset.required !== "true") return;
+      e.preventDefault();
+      e.stopImmediatePropagation();
+      box.classList.add("is-missing");
+      fail(`Please upload: ${box.dataset.label || "Your photo"}`);
+      box.scrollIntoView({ behavior: "smooth", block: "center" });
+    },
+    true,
+  );
+}
+
+/**
  * The customer note box (asked 2026-11-20, sections/flexi2-product.liquid [data-ct-note]): a required one stops Add to
  * cart while it is empty. Capture phase and registered before the Customizer's own submit, so nothing is uploaded and
  * the cart drawer never opens until it is filled.

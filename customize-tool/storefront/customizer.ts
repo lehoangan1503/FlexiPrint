@@ -413,6 +413,15 @@ export class Customizer {
     this.errorBox = el("div", { class: "ct-error", role: "alert", hidden: true });
   }
 
+  /**
+   * The layers drawn (preview, print file): all, but with "Chữ khách gõ chỉ đi theo đơn" (config.textOnOrder) the texts
+   * the customer types / picks are left out — their boxes stay on the page and go with the order (a designer adds them).
+   */
+  private get drawnRegions(): CtRegion[] {
+    if (this.tpl.config.textOnOrder !== true) return this.regions;
+    return this.regions.filter((r) => r.kind !== "text" || textMode(r) === "fixed");
+  }
+
   private get previewMode(): boolean {
     return this.uploadUrl === null;
   }
@@ -702,7 +711,7 @@ export class Customizer {
     if (phoi) {
       const k = Math.min(1, side / Math.max(phoi.width, phoi.height));
       const scale = Math.min(1, (phoi.box.w * k) / this.main.width);
-      const input = { main: this.main, assets: this.tpl.assets, regions: this.regions, items: this.tpl.items, selection: shown, layouts: this.tpl.config.layouts };
+      const input = { main: this.main, assets: this.tpl.assets, regions: this.drawnRegions, items: this.tpl.items, selection: shown, layouts: this.tpl.config.layouts };
       const off = await renderComposite({ ...input, scale: Math.max(scale, 0.05), display: true, part: "dynamic" })
         .then((c) => drawOnScene({ url: phoi.url, width: phoi.width, height: phoi.height, box: phoi.box }, c, side, { x: 0, y: 0 }, true))
         .catch(() => null);
@@ -774,7 +783,7 @@ export class Customizer {
    * `maxSide` — grown by the material version's padding, so its plate / cord are not cut off.
    */
   private product(selection: CtSelection, maxSide: number, display = false, cutToFrame = false, assembled: CtSewnPiece[] | null = null): Promise<HTMLCanvasElement> {
-    const input = { main: this.main, assets: this.tpl.assets, regions: this.regions, items: this.tpl.items, selection, layouts: this.tpl.config.layouts, assembly: this.tpl.config.assembly };
+    const input = { main: this.main, assets: this.tpl.assets, regions: this.drawnRegions, items: this.tpl.items, selection, layouts: this.tpl.config.layouts, assembly: this.tpl.config.assembly };
     const b = cutToFrame ? { x: 0, y: 0 } : compositeBleed(input);
     const scale = Math.min(1, maxSide / Math.max(this.main.width + 2 * b.x, this.main.height + 2 * b.y));
     return renderComposite({ ...input, scale, bleed: !cutToFrame && !assembled, display, cutToFrame, assembled });
@@ -804,7 +813,7 @@ export class Customizer {
    * one: the whole edit frame at full size, cut to the frame.
    */
   private async printFile(selection: CtSelection): Promise<HTMLCanvasElement> {
-    const input = { main: this.main, assets: this.tpl.assets, regions: this.regions, items: this.tpl.items, selection, layouts: this.tpl.config.layouts, assembly: this.tpl.config.assembly };
+    const input = { main: this.main, assets: this.tpl.assets, regions: this.drawnRegions, items: this.tpl.items, selection, layouts: this.tpl.config.layouts, assembly: this.tpl.config.assembly };
     const print = this.tpl.config.print;
     const sil = this.tpl.config.printSilhouette;
     // The silhouette follows the khuôn the file is cut to (its outline + holes), else the print's own shape.
@@ -1499,7 +1508,7 @@ export class Customizer {
   private async phoiCanvas(phoi: CtPhotoTaskPhoi, sel: CtSelection, side: number): Promise<HTMLCanvasElement> {
     const k = Math.min(1, side / Math.max(phoi.width, phoi.height));
     const scale = Math.min(1, (phoi.box.w * k) / this.main.width);
-    const texts = this.regions.filter((r) => r.kind === "text");
+    const texts = this.drawnRegions.filter((r) => r.kind === "text");
     const input = { main: this.main, assets: this.tpl.assets, regions: texts, items: this.tpl.items, selection: sel, layouts: this.tpl.config.layouts };
     const c = await renderComposite({ ...input, scale: Math.max(scale, 0.05), display: true, part: "dynamic" });
     return drawOnScene({ url: phoi.url, width: phoi.width, height: phoi.height, box: phoi.box }, c, side, { x: 0, y: 0 }, true);
@@ -2236,7 +2245,7 @@ export class Customizer {
           return;
         }
         // The product as the customer sees it: material version, plate / cord included (bleed).
-        const input = { main: this.main, assets: this.tpl.assets, regions: this.regions, items: this.tpl.items, selection: sel, layouts: this.tpl.config.layouts };
+        const input = { main: this.main, assets: this.tpl.assets, regions: this.drawnRegions, items: this.tpl.items, selection: sel, layouts: this.tpl.config.layouts };
         const b = compositeBleed(input);
         const k = Math.min(1, 1000 / Math.max(this.main.width + 2 * b.x, this.main.height + 2 * b.y));
         const c = await renderComposite({ ...input, scale: k, bleed: true }).catch(() => null);

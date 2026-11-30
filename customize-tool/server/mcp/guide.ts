@@ -128,6 +128,12 @@ What the web page does, a tool does — through the same handler, so the same ow
   is joined through its rules); none fits → create_shopify_collection {title, product_id} (a title already there is
   reused). check_deploy shopify.handAdded (pictures added by hand on Shopify) → deploy_product remove_shopify_media_ids
   takes them off; customerPhoi.applies → deploy_product customer_phoi (the Deploy page's "Phôi AI có ảnh khách").
+  KEEP THE PHOTO, DROP THE DRAWN NAME ("chữ chỉ là ô nhập đi kèm đơn, không render chữ" — Trang's pet blankets,
+  asked 2026-11-30): check_deploy textOnOrder.applies → deploy_product {product_id, text_on_order: true} (the Deploy
+  page's «Chữ khách gõ chỉ đi theo đơn»). The customer still uploads the photo (AI style, preview, print file as
+  before) and still types the name in its box; the name goes with the order but is not drawn on the preview nor the
+  print file — a designer adds it by hand. Nothing in the design changes; text_on_order: false draws it again.
+  Rewrite description_html if it promises the name on the preview. Not the PLAIN PAGE below (that drops the photo too).
   A product with several AI photo slots (3+, e.g. a photo-collage blanket): set_multi_photo {product_id, on: true} =
   ONE popup on the store for every slot (preview left, slots right, AI jobs side by side) — live at once, no deploy;
   only when the user asks for it (it is the owner's per-product choice). Customer AI drawings: a timeout / dropped

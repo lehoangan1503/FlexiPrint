@@ -124,6 +124,8 @@ export function buildTemplate(args: {
       assembly: config.assembly,
       // The phôi drawn again with the customer's photo (server/photo-tasks.ts) — off unless ticked at deploy.
       customerPhoi: config.customerPhoi,
+      // The customer's texts go with the order only, never drawn (storefront drawnRegions) — off unless ticked at deploy.
+      textOnOrder: config.textOnOrder,
       // Every photo slot in one popup on the store (storefront/multi-photo.ts) — off unless set for this product.
       multiPhoto: config.multiPhoto,
     },

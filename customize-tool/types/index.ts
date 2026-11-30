@@ -889,6 +889,13 @@ export interface CtProductConfig {
    */
   customerPhoi: boolean;
   /**
+   * "Chữ khách gõ chỉ đi theo đơn" (asked 2026-11-30, Trang's pet blankets: an AI-drawn name in the picture is hard to
+   * get right): the texts the customer types or picks keep their boxes on the page and go with the order, but are
+   * NOT drawn — not on the preview, not on the print file; a designer adds them by hand. Photos, AI styles, the
+   * preview and the print file stay. Set by deploy (Deploy page, API textOnOrder, MCP deploy_product text_on_order).
+   */
+  textOnOrder: boolean;
+  /**
    * "Popup nhiều ảnh" (asked 2026-11-26, the 11-photo blanket): every AI photo slot of the product in ONE popup on the
    * store — the live preview left, the slots right, each slot's AI task running in parallel (storefront/multi-photo.ts).
    * Off (default) = one photo dialog per slot, as before. Set by POST products/:id/multi-photo (Deploy page, MCP set_multi_photo).
@@ -2721,6 +2728,8 @@ export interface CtDeployBody {
   primaryCollectionId: string | null;
   /** CtProductConfig.customerPhoi to store before publishing; absent = keep the product's. */
   customerPhoi?: boolean;
+  /** CtProductConfig.textOnOrder to store before publishing; absent = keep the product's. */
+  textOnOrder?: boolean;
   /** CtProductConfig.customerNote to store and put on the product page; absent = keep the product's. */
   customerNote?: CtCustomerNote;
   /** Images added by hand on Shopify (not FlexiPrint mockups) to take off; the rest of those stay after the mockups. */

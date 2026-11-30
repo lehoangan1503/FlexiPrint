@@ -93,7 +93,13 @@ flexiprint_save_files (urls → a folder).
      template.versions[].fields). Rewrite description_html when it tells the customer to upload a photo / type a name.
   4. deploy_product {product_id, customer_note: {enabled: true, label: "Type Your Name", placeholder: "Melissa",
      required: true, max_chars: 12}, description_html} — ask the user before deploying an ACTIVE product. The mockups stay.
-  Back to customizable: put the layers back the same way and deploy again. list_artwork_products (an artwork's products, outdated ones) → sync_product_from_artwork updates an outdated one in place (never a new product).
+  Back to customizable: put the layers back the same way and deploy again.
+  KEEP THE PHOTO, NAME NOT DRAWN ("vẫn render ảnh khách, chữ chỉ là ô nhập đi kèm đơn" — Trang's pet blankets,
+  2026-11-30): what is drawn = the layers, so only the TEXT layer goes: drop it like step 2 above (photo layer stays —
+  the photo, its AI style, the preview and the print file work as before), then deploy_product with customer_note
+  {enabled: true, label: "Pet's name", placeholder, required: true, max_chars} — the name the customer types goes
+  with the order, a designer adds it by hand. check_deploy template.plain stays false (the photo is still there).
+  list_artwork_products (an artwork's products, outdated ones) → sync_product_from_artwork updates an outdated one in place (never a new product).
 - Change / remove (every step): update_base_product / delete_base_product, list_price_tables / delete_price_table,
   set_artwork_layers (an artwork) / delete_product (artwork or product), update_product (name, status, move base,
   mockup order / off), delete_mockup, set_shopify_status (ACTIVE / DRAFT / ARCHIVED), delete_shopify_product.

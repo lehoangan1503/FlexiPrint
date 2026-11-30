@@ -31,7 +31,7 @@ import { baseImage, normalizeBaseConfig, normalizeBaseMockup } from "../../lib/b
 import { CT_MOCKUP_BLOCK_REFS_MAX, CT_MOCKUP_REFS_MAX, badBlockRefs, defaultMockupWrap, mockupRefList } from "../../lib/mockup-prompt";
 import { defaultScenes, splitScenes } from "../../lib/mockup-scenes";
 import { ensureVersionPhoi, jobName } from "../version-phoi";
-import { normalizeProductConfig, normalizeRegion, textMode } from "../../lib/design";
+import { normalizeProductConfig, normalizeRegion } from "../../lib/design";
 import { isAiStyleRef } from "../../lib/photo-styles";
 import { liveDraft, normalizeCustomerNote, normalizeDeployDraft } from "../../lib/deploy-draft";
 import { CT_SKU_FORMAT, normalizeSku, skuProblem } from "../../lib/sku";
@@ -72,12 +72,6 @@ function handAdded(product: CtProduct, linked: CtShopifyInfo["product"] | null |
 async function aiPhotoOf(db: CtServiceClient, productId: string): Promise<boolean> {
   const { data } = await db.from(CT_TABLES.regions).select("*").eq("product_id", productId).returns<CtRegion[]>();
   return (data ?? []).map(normalizeRegion).some((r) => r.kind === "photo" && r.config.photo.styles.some(isAiStyleRef));
-}
-
-/** The Deploy page's "Chữ khách gõ chỉ đi theo đơn" applies: a text layer the customer types or picks. */
-async function customerTextOf(db: CtServiceClient, productId: string): Promise<boolean> {
-  const { data } = await db.from(CT_TABLES.regions).select("*").eq("product_id", productId).returns<CtRegion[]>();
-  return (data ?? []).map(normalizeRegion).some((r) => r.kind === "text" && textMode(r) !== "fixed");
 }
 
 /** One progress line on the task — nothing when the user works without one. */
@@ -321,7 +315,6 @@ export const CT_MCP_DEPLOY_TOOLS: CtMcpTool[] = [
         },
         autoTags: { next: nextAuto, last: product.shopify?.autoTags ?? [], note: "Added by the deploy itself (SKU lower case, staff code = the SKU's first part, col_<handle> per collection); the last deploy's stale ones are taken off. Never put them in tags — tags = hand-typed only." },
         customerPhoi: { applies: await aiPhotoOf(db, product.id), on: normalizeProductConfig(product.config).customerPhoi === true },
-        textOnOrder: { applies: await customerTextOf(db, product.id), on: normalizeProductConfig(product.config).textOnOrder === true },
         priceTables: st.tables.map((t) => ({
           id: t.id,
           name: t.name,
@@ -916,7 +909,6 @@ export const CT_MCP_DEPLOY_TOOLS: CtMcpTool[] = [
         primary_collection_id: { type: "string", description: "The breadcrumb collection (one of collection_ids)." },
         customer_note: { ...DRAFT_PROPS.customer_note, description: `${DRAFT_PROPS.customer_note.description.replace(" Goes up on the next deploy.", "")} Default: the product's (check_deploy customerNote).` },
         remove_shopify_media_ids: { type: "array", items: { type: "string" }, description: "Pictures added by hand on Shopify to take off (check_deploy shopify.handAdded ids, gid://shopify/MediaImage/…); the others stay after the mockups." },
-        text_on_order: { type: "boolean", description: "Only when check_deploy textOnOrder.applies (the Deploy page's «Chữ khách gõ chỉ đi theo đơn»): true = the texts the customer types / picks keep their boxes and go with the order, but are NOT drawn on the preview nor the print file (a designer adds them by hand); photos, AI styles, preview and print file stay. false = drawn as before. Default: the product's." },
         customer_phoi: { type: "boolean", description: "Only when check_deploy customerPhoi.applies: true = the preview shows the AI phôi with the customer's photo (the Deploy page's tick). Default: the product's." },
       },
       required: ["product_id"],
@@ -978,9 +970,7 @@ export const CT_MCP_DEPLOY_TOOLS: CtMcpTool[] = [
         shopifyProductId: null,
         ...(strings(args.remove_shopify_media_ids).length ? { removeShopifyMediaIds: strings(args.remove_shopify_media_ids) } : {}),
         ...(typeof args.customer_phoi === "boolean" ? { customerPhoi: args.customer_phoi } : {}),
-        ...(typeof args.text_on_order === "boolean" ? { textOnOrder: args.text_on_order } : {}),
       });
-      if (args.text_on_order === true && !(await customerTextOf(db, product.id))) throw new Error("text_on_order: this product has no text the customer types or picks (check_deploy textOnOrder.applies)");
       if (args.customer_phoi === true && !(await aiPhotoOf(db, product.id))) throw new Error("customer_phoi: this product has no customer photo redrawn by an AI style (check_deploy customerPhoi.applies)");
       const missing = blockers(st, { kind: product.kind ?? "artwork", sku: product.sku ?? null, tableId, title: body?.title ?? "", descriptionHtml: body?.descriptionHtml ?? "", mediaIds });
       if (!body || missing.length) throw new Error(`Chưa deploy được:\n- ${(missing.length ? missing : ["Thiếu title hoặc bảng giá."]).join("\n- ")}`);

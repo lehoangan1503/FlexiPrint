@@ -34,7 +34,7 @@ import type {
 } from "../../types";
 import { ctApi } from "../../lib/api-client";
 import { buildTemplate } from "../../lib/template";
-import { normalizeRegion, textMode } from "../../lib/design";
+import { normalizeRegion } from "../../lib/design";
 import { isAiStyleRef } from "../../lib/photo-styles";
 import { suggestCollections } from "../../lib/collections";
 import { effectivePicks, pickedMockups, productMockups, type CtMockupPicks } from "../../lib/deploy-media";
@@ -93,8 +93,6 @@ export function DeployPage({ productId }: { productId: string }) {
   const [primary, setPrimary] = useState<string | null>(null);
   // "Phôi AI có ảnh khách" (2026-11-10): off by default, stored on the product at deploy.
   const [customerPhoi, setCustomerPhoi] = useState(false);
-  // "Chữ khách gõ chỉ đi theo đơn" (2026-11-30): off by default, stored on the product at deploy.
-  const [textOnOrder, setTextOnOrder] = useState(false);
   // "Popup nhiều ảnh" (2026-11-26): saved at once (POST products/:id/multi-photo), not at deploy.
   const [multiPhoto, setMultiPhoto] = useState(false);
   const [multiSaving, setMultiSaving] = useState(false);
@@ -142,7 +140,6 @@ export function DeployPage({ productId }: { productId: string }) {
         setSkuDraft(b.product.sku ?? "");
         setStore(stores?.stores.find((x) => x.id === (b.product.store_id ?? stores.stores[0]?.id)) ?? null);
         setCustomerPhoi(b.product.config?.customerPhoi === true);
-        setTextOnOrder(b.product.config?.textOnOrder === true);
         setMultiPhoto(b.product.config?.multiPhoto === true);
         setNote(normalizeProductConfig(b.product.config).customerNote);
         setTables(list);
@@ -210,11 +207,6 @@ export function DeployPage({ productId }: { productId: string }) {
   // The tick is only for products where the customer uploads a photo that an AI style redraws (the 2-step generation).
   const aiPhoto = useMemo(
     () => (bundle?.regions ?? []).map(normalizeRegion).some((r) => r.kind === "photo" && r.config.photo.styles.some(isAiStyleRef)),
-    [bundle],
-  );
-  // The tick is only for products with a text the customer types or picks.
-  const customerText = useMemo(
-    () => (bundle?.regions ?? []).map(normalizeRegion).some((r) => r.kind === "text" && textMode(r) !== "fixed"),
     [bundle],
   );
   const photoSlots = useMemo(() => (bundle?.regions ?? []).filter((r) => r.kind === "photo").length, [bundle]);
@@ -321,7 +313,6 @@ export function DeployPage({ productId }: { productId: string }) {
         collectionIds: picked,
         primaryCollectionId: primary && picked.includes(primary) ? primary : (picked[0] ?? null),
         ...(aiPhoto ? { customerPhoi } : {}),
-        ...(customerText ? { textOnOrder } : {}),
         customerNote: note,
       });
       setDraftAt(null);
@@ -632,17 +623,6 @@ export function DeployPage({ productId }: { productId: string }) {
                 hint={`Bật: khách mở 1 popup chung cho cả ${photoSlots} ô ảnh — xem trước bên trái, danh sách ô bên phải, tải ảnh liên tục, AI chạy song song, không có màn chờ và nút Buy More. Lưu ngay, sản phẩm đã lên Shopify thì có hiệu lực luôn (không cần Deploy). Hợp với sản phẩm từ 3 ô ảnh.`}
               />
               {multiError && <Notice level="warn" text={multiError} />}
-            </Card>
-          )}
-
-          {customerText && (
-            <Card title="Chữ khách gõ">
-              <CtCheckbox
-                checked={textOnOrder}
-                onChange={setTextOnOrder}
-                label="Chữ khách gõ chỉ đi theo đơn, không vẽ lên ảnh"
-                hint="Bật: khách vẫn gõ tên / chọn chữ trong ô như cũ, chữ đó nằm trong đơn hàng, nhưng ảnh xem trước và file in KHÔNG có chữ — designer thêm chữ tay sau. Ảnh khách, style AI, ảnh xem trước và file in vẫn giữ. Tắt: chữ được vẽ lên ảnh như cũ."
-              />
             </Card>
           )}
 

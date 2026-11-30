@@ -404,7 +404,6 @@ export async function saveDesign(s: CtSession, productId: string, body: CtSaveDe
             ...normalizeProductConfig(body.config),
             versionPhoi: normalizeProductConfig(owned.config).versionPhoi,
             customerPhoi: normalizeProductConfig(owned.config).customerPhoi,
-            textOnOrder: normalizeProductConfig(owned.config).textOnOrder,
             // Set by POST products/:id/multi-photo.
             multiPhoto: normalizeProductConfig(owned.config).multiPhoto,
             // Written when mockups are made (server/product-mockups.ts).
@@ -587,7 +586,6 @@ export function readDeployBody(raw: unknown): CtDeployBody | null {
     primaryCollectionId: typeof b.primaryCollectionId === "string" && /^gid:\/\/shopify\/Collection\/\d+$/.test(b.primaryCollectionId) ? b.primaryCollectionId : null,
     shopifyProductId: typeof b.shopifyProductId === "string" && /^gid:\/\/shopify\/Product\/\d+$/.test(b.shopifyProductId) ? b.shopifyProductId : null,
     ...(typeof b.customerPhoi === "boolean" ? { customerPhoi: b.customerPhoi } : {}),
-    ...(typeof b.textOnOrder === "boolean" ? { textOnOrder: b.textOnOrder } : {}),
     ...(b.customerNote && typeof b.customerNote === "object" ? { customerNote: normalizeCustomerNote(b.customerNote) } : {}),
     ...(Array.isArray(b.removeShopifyMediaIds) ? { removeShopifyMediaIds: strings(b.removeShopifyMediaIds, 100).filter((id) => /^gid:\/\/shopify\/\w+\/\d+$/.test(id)) } : {}),
   };
@@ -652,11 +650,10 @@ export async function runDeploy(s: CtSession, product: CtProduct, body: CtDeploy
   }
 
   // 0. The deploy page's "Phôi AI có ảnh khách" tick goes in the product before its template is made.
-  if (typeof body.customerPhoi === "boolean" || typeof body.textOnOrder === "boolean" || body.customerNote) {
+  if (typeof body.customerPhoi === "boolean" || body.customerNote) {
     const config = {
       ...normalizeProductConfig(product.config),
       ...(typeof body.customerPhoi === "boolean" ? { customerPhoi: body.customerPhoi } : {}),
-      ...(typeof body.textOnOrder === "boolean" ? { textOnOrder: body.textOnOrder } : {}),
       ...(body.customerNote ? { customerNote: body.customerNote } : {}),
     };
     const { error: cfgErr } = await s.supabase.from(CT_TABLES.products).update({ config }).eq("id", productId);

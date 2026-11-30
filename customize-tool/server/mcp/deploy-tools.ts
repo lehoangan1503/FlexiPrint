@@ -893,7 +893,7 @@ export const CT_MCP_DEPLOY_TOOLS: CtMcpTool[] = [
       const saved = await saveDraft(db, product, args);
       const cfg = normalizeProductConfig(saved.config);
       await progress(db, task?.id, `Đã lưu nháp deploy cho “${saved.name}”`);
-      return json({ product_id: saved.id, draft: cfg.deployDraft, customerNote: cfg.customerNote, deploy_page: `${siteUrl()}${CT_CONFIG.basePath}/${saved.id}/deploy`, next: "make_product_mockups if it has none, then deploy_product {product_id} (the draft fills the rest) — ask the user before ACTIVE." });
+      return json({ product_id: saved.id, draft: cfg.deployDraft, customerNote: cfg.customerNote, customerPhoto: cfg.customerPhoto, deploy_page: `${siteUrl()}${CT_CONFIG.basePath}/${saved.id}/deploy`, next: "make_product_mockups if it has none, then deploy_product {product_id} (the draft fills the rest) — ask the user before ACTIVE." });
     },
   },
   {

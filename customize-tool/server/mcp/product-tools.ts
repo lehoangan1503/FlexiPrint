@@ -9,6 +9,7 @@
  *   fit_artwork_to_base        POST products/:id/fit-base           (artwork "Khớp canvas với khuôn base")
  *   set_preview_box            POST products/:id/preview-box        (Deploy page: where the design sits on the preview photo)
  *   set_multi_photo            POST products/:id/multi-photo        (Deploy page "Popup nhiều ảnh": every photo slot in one popup)
+ *   set_photo_multi            POST products/:id/photo-multi        (photo layer tick "Cho khách tải nhiều ảnh": N photos in ONE slot)
  *   clear_failed_mockups       DELETE products/:id/mockups/failed   (Mockups tab "Xoá N ô lỗi")
  *   add_product_mockups        POST products/:id/assets role mockup (Mockups tab "Import mockup" — pictures made elsewhere)
  *   update_asset / delete_asset PATCH / DELETE assets/:id           (rename, swatch colour, move a variant; delete a picture)
@@ -24,7 +25,7 @@ import { normalizeProductConfig } from "../../lib/design";
 import { normalizePriceTableConfig } from "../../lib/pricing";
 import { str } from "../ai/llm";
 import { fetchImage } from "../char/files";
-import { deleteAsset, setMultiPhoto, shopifyCreateCollection, updateAsset, uploadAsset } from "../handlers";
+import { deleteAsset, setMultiPhoto, setPhotoMulti, shopifyCreateCollection, updateAsset, uploadAsset } from "../handlers";
 import { cloneProduct, setPreviewBox } from "../artwork-link";
 import { fitArtworkToBase } from "../artwork-fit";
 import { clearFailedMockupJobs } from "../product-mockups";
@@ -160,6 +161,37 @@ export const CT_MCP_PRODUCT_TOOLS: CtMcpTool[] = [
       if (typeof args.on !== "boolean") return json({ product_id: id, on: normalizeProductConfig(p.config).multiPhoto, photo_slots: slots });
       const out = await answer(await setMultiPhoto(s, id, { on: args.on }, siteUrl()));
       return json({ product_id: id, on: args.on, photo_slots: slots, published: out.published, version: out.version ?? null, ...(slots < 2 && args.on ? { note: "Fewer than 2 photo slots: the popup adds little here." } : {}) });
+    },
+  },
+  {
+    name: "set_photo_multi",
+    description:
+      "Several photos in ONE customer-photo slot (the photo layer's tick \"Cho khách tải nhiều ảnh\"; not set_multi_photo, which groups several slots in one popup): on = the store's photo dialog lets the customer add 1..max photos (pick many files at once, add / remove one by one), and the slot's AI style gets ALL of them in one call — images 1..N in upload order, the style's reference pictures after — drawing ONE picture; every upload's link goes on the order line. Write the AI style's prompt for 1 or many photos (e.g. \"Images 1–N are photos of the same baby: with one photo, the centre cell is that photo and you invent the 8 other expressions; with several, use them for the cells in order and invent the missing ones\") — update_ai_style. AI photo layers only (not name-only, not free / face). layer = the layer's name or label (part of it; every version's layer of that name), absent = every AI photo layer of the product. Published → republished at once (no deploy). A product made from an artwork: the artwork's layer is set too (a sync keeps it). Without on → the photo layers and their current setting. → {on, max, layers, published}.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        ...OPT_TASK_ARG,
+        product_id: { type: "string", description: "The product (or artwork)." },
+        on: { type: "boolean", description: "true = 1..max photos in the slot; false = one photo (as before)." },
+        max: { type: "number", description: "Most photos a customer may add, 1–12 (absent / 0 = 12, the image model's room)." },
+        layer: { type: "string", description: "The photo layer's name or label (\"Baby Photo\"); absent = every AI photo layer." },
+      },
+      required: ["product_id"],
+    },
+    callers: ["agent", "user"],
+    run: async (ctx, args) => {
+      const s = await session(ctx, args);
+      const id = idOf(args, "product_id");
+      await owned(s, id);
+      if (typeof args.on !== "boolean") {
+        const { data: regions } = await s.supabase.from(CT_TABLES.regions).select("id,name,kind,config").eq("product_id", id).returns<Array<{ id: string; name: string; kind: string; config: { photo?: { label?: string; multi?: boolean; maxPhotos?: number; input?: string; styles?: string[] } } }>>();
+        const layers = (regions ?? [])
+          .filter((r) => r.kind === "photo")
+          .map((r) => ({ id: r.id, name: r.name, label: r.config.photo?.label ?? "", ai: (r.config.photo?.styles ?? []).some((x) => x.startsWith("ai:")) && r.config.photo?.input !== "name", multi: r.config.photo?.multi === true, max: r.config.photo?.multi ? r.config.photo.maxPhotos || 12 : 1 }));
+        return json({ product_id: id, layers });
+      }
+      const out = await answer(await setPhotoMulti(s, id, { on: args.on, max: args.max, layer: args.layer }, siteUrl()));
+      return json({ product_id: id, ...out });
     },
   },
   {

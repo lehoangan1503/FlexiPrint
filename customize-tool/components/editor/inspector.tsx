@@ -55,7 +55,7 @@ import type {
   CtTransform,
   CtTextMode,
 } from "../../types";
-import { CT_BASE_OPTION } from "../../types";
+import { CT_BASE_OPTION, CT_PHOTO_MULTI_MAX } from "../../types";
 import { bandShape, fitZoneToBounds, IDENTITY_PHOTO_FRAME, IDENTITY_TRANSFORM, orientedBox, resolvePhotoFrame, shapeBounds, textBand } from "../../lib/geometry";
 import { faceTargets } from "../../lib/face-center";
 import { photoNameConfig } from "../../lib/photo-name";
@@ -1362,6 +1362,18 @@ function PhotoProps(props: InspectorProps & { region: CtRegion }) {
         />
       </CtField>
       <CtCheckbox checked={cfg.photo.required} onChange={(v) => set({ required: v })} label={nameOnly ? "Bắt buộc tạo tên (bấm OK) trước khi thêm vào giỏ" : "Bắt buộc upload trước khi thêm vào giỏ"} />
+      {/* Several photos in this one zone (CtPhotoConfig.multi, 2026-12-01) — API POST products/:id/photo-multi, MCP set_photo_multi. */}
+      {!nameOnly && styles.some(isAiStyleRef) && (
+        <div className="space-y-1.5">
+          <CtCheckbox checked={cfg.photo.multi === true} onChange={(v) => set({ multi: v ? true : undefined, maxPhotos: v ? cfg.photo.maxPhotos : undefined })} label="Cho khách tải nhiều ảnh (AI nhận tất cả, vẽ 1 bức)" />
+          {cfg.photo.multi && (
+            <CtField label={`Tối đa số ảnh (1–${CT_PHOTO_MULTI_MAX}, trống = ${CT_PHOTO_MULTI_MAX})`}>
+              <CtInput type="number" min={1} max={CT_PHOTO_MULTI_MAX} value={cfg.photo.maxPhotos ?? ""} onChange={(e) => set({ maxPhotos: e.target.value ? Math.min(CT_PHOTO_MULTI_MAX, Math.max(1, Math.round(Number(e.target.value)))) : undefined })} />
+            </CtField>
+          )}
+          {cfg.photo.multi && <p className="text-[11px] leading-snug text-muted-foreground">Ảnh khách là image 1..N theo thứ tự tải, ảnh tham chiếu của style nằm sau. Prompt nên nói rõ cách làm khi có 1 ảnh và khi có nhiều ảnh.</p>}
+        </div>
+      )}
       {zoneAsksName && (
         <div className="space-y-2 rounded-md border p-2.5">
           <div className="text-[11px] font-medium uppercase tracking-wide text-muted-foreground">Ô nhập tên cho khách</div>

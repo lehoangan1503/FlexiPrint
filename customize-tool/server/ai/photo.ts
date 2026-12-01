@@ -37,6 +37,8 @@ import { getProvider, type ProviderImage } from "./providers";
 export interface PhotoJob {
   /** The customer's photo; null = a name-only zone (CtPhotoConfig.input "name"): the AI style draws the typed name. */
   image: ProviderImage | null;
+  /** A multi-photo zone (CtPhotoConfig.multi): the customer's other photos, sent after `image` (images 2, 3…). */
+  more?: ProviderImage[];
   style: CtPhotoStyleRef;
   cutout: boolean;
   /** The ct_ai_styles row, resolved by the caller when `style` is "ai:<id>". */
@@ -349,7 +351,9 @@ export function jobCutsOut(job: Pick<PhotoJob, "style" | "cutout" | "aiStyle">):
 /** AI results by (photo, style version, cut-out) — see server/photo-cache.ts. */
 function aiCacheKey(job: PhotoJob, style: CtAiStyle): string {
   const name = aiStyleAsksName(normalizeAiStyleParams(style.params), style.prompt) ? cleanCustomerName(job.name) : "";
-  return photoCacheKey(job.image?.data ?? NAME_ONLY, "ai", style.id, style.updated_at, jobCutsOut({ ...job, aiStyle: style }) ? 1 : 0, ...(name ? [name] : []));
+  // The other photos of a multi-photo zone are part of the job: hashed in (none = the key as before).
+  const more = (job.more ?? []).map((m) => photoCacheKey(m.data));
+  return photoCacheKey(job.image?.data ?? NAME_ONLY, "ai", style.id, style.updated_at, jobCutsOut({ ...job, aiStyle: style }) ? 1 : 0, ...(name ? [name] : []), ...(more.length ? [`more:${more.join(",")}`] : []));
 }
 
 /**
@@ -369,12 +373,12 @@ async function runAiStyle(job: PhotoJob, style: CtAiStyle): Promise<PhotoResult>
   let image: ProviderImage;
   if (wantCut) {
     try {
-      image = await runStyleModel(style, job.image, "clear", job.name);
+      image = await runStyleModel(style, job.image, "clear", job.name, job.more);
     } catch (e) {
       if (!isNotTransparentError(e)) throw e;
-      image = await runStyleModel(style, job.image, "white", job.name);
+      image = await runStyleModel(style, job.image, "white", job.name, job.more);
     }
-  } else image = await runStyleModel(style, job.image, "none", job.name);
+  } else image = await runStyleModel(style, job.image, "none", job.name, job.more);
   let backdrop: PhotoResult["backdrop"] = null;
   // The model already removed the background: no second model pass.
   const alreadyCut = image.mime === "image/png" && pngHasTransparency(image.data);

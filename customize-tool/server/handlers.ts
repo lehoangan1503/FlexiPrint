@@ -6,8 +6,10 @@
 import { inChunks } from "./in-chunks";
 import { NextResponse } from "next/server";
 import { CT_CONFIG, CT_TABLES } from "../config";
+import { CT_PHOTO_MULTI_MAX } from "../types";
 import type {
   CtPhotoConfig,
+  CtPhotoStyleRef,
   CtAiStyle,
   CtAiStyleRef,
   CtAsset,
@@ -35,7 +37,7 @@ import type {
   CtUpdateAssetBody,
   CtUpdateProductBody,
 } from "../types";
-import { normalizeProductConfig, normalizeRegion, normalizeSamples } from "../lib/design";
+import { normalizeProductConfig, normalizeRegion, normalizeSamples, photoLimit } from "../lib/design";
 import { CT_DEPLOY_MEDIA_MAX, defaultDeployMedia, effectivePicks, idList, picksAfterDeploy } from "../lib/deploy-media";
 import { normalizeCustomerNote, normalizeCustomerPhoto, normalizeDeployDraft } from "../lib/deploy-draft";
 import { CT_SKU_FORMAT, normalizeSku, skuProblem } from "../lib/sku";
@@ -45,7 +47,7 @@ import { ctLibraryPath, ctPublicUploadPath, ctRemove, ctStoragePath, ctUpload } 
 import { buildTemplate } from "../lib/template";
 import { readImageInfo } from "./image-size";
 import { listProviders } from "./ai/providers";
-import { PhotoConfigError, cachedAiResult, jobCutsOut, photoCapabilities, processPhoto, type PhotoResult } from "./ai/photo";
+import { PhotoConfigError, cachedAiResult, jobCutsOut, photoCapabilities, processPhoto, type PhotoJob, type PhotoResult } from "./ai/photo";
 import { sweepPhotoCache } from "./photo-cache";
 import { isAiStyleRef, isPhotoStyleRef } from "../lib/photo-styles";
 import { isAdmin, loadAiStyle, originAllowed, publicAiStyles, refundAiQuota, takeAiQuota, withOneRetry } from "./ai-styles";
@@ -463,6 +465,55 @@ export async function publish(s: CtSession, productId: string, origin: string): 
     if (store) await setTemplateUrlMetafield(store, r.product.shopify.productId, r.cdnUrl).catch((e: Error) => console.warn("[ct] template_url", e.message));
   }
   return NextResponse.json({ product: r.product, publish: r.publish });
+}
+
+/**
+ * POST products/:id/photo-multi { on, max?, layer? } — "Nhiều ảnh trong một ô" (CtPhotoConfig.multi, asked 2026-12-01): the
+ * customer adds 1..max photos in ONE photo zone and its AI style draws one picture from all of them. `layer` = a photo
+ * layer's name or label (part of it, any case) — every version's layer of that name; absent = every AI upload zone.
+ * The editor's tick (inspector "Cho khách tải nhiều ảnh") writes the same fields through Save. A product made from an
+ * artwork: the artwork's layer gets it too, so a later sync keeps it. Published → published again at once.
+ */
+export async function setPhotoMulti(s: CtSession, productId: string, body: unknown, origin: string): Promise<NextResponse> {
+  const product = await ownedProduct(s, productId);
+  if (!product) return jsonError("Không có quyền sửa sản phẩm này", 403);
+  const b = (body && typeof body === "object" ? body : {}) as { on?: unknown; max?: unknown; layer?: unknown };
+  if (typeof b.on !== "boolean") return jsonError("on phải là true hoặc false", 400);
+  const max = b.max === undefined || b.max === null ? 0 : Math.round(Number(b.max));
+  if (!Number.isFinite(max) || max < 0 || max > CT_PHOTO_MULTI_MAX) return jsonError(`max: 0 (= ${CT_PHOTO_MULTI_MAX}) đến ${CT_PHOTO_MULTI_MAX}`, 400);
+  const want = typeof b.layer === "string" ? b.layer.trim().toLowerCase() : "";
+  const { data: rows, error: readErr } = await s.supabase.from(CT_TABLES.regions).select("*").eq("product_id", productId).returns<CtRegion[]>();
+  if (readErr) return jsonError(readErr.message, 500);
+  const zones = (rows ?? [])
+    .filter((r) => r.kind === "photo")
+    .map(normalizeRegion)
+    .filter((r) => r.config.photo.input !== "name" && r.config.photo.styles.some(isAiStyleRef))
+    .filter((r) => !want || r.name.toLowerCase().includes(want) || r.config.photo.label.toLowerCase().includes(want));
+  if (!zones.length) return jsonError(want ? `Không có lớp ảnh AI nào tên "${b.layer}"` : "Sản phẩm không có lớp ảnh khách dùng style AI", 400);
+  const patch = (cfg: CtRegion["config"]): CtRegion["config"] => ({ ...cfg, photo: { ...cfg.photo, multi: b.on ? true : undefined, maxPhotos: b.on && max ? max : undefined } });
+  for (const r of zones) {
+    const { error } = await s.supabase.from(CT_TABLES.regions).update({ config: patch(r.config) }).eq("id", r.id);
+    if (error) return jsonError(error.message, 500);
+  }
+  // Made from an artwork: the artwork's own layers too (product layer id = regionMap[artwork layer id]).
+  const link = normalizeProductConfig(product.config).artworkLink;
+  let artworkLayers = 0;
+  if (link) {
+    const back = new Map(Object.entries(link.regionMap).map(([artId, mine]) => [mine, artId]));
+    const ids = zones.map((r) => back.get(r.id)).filter((x): x is string => Boolean(x));
+    const { data: arts } = ids.length ? await s.supabase.from(CT_TABLES.regions).select("*").in("id", ids).returns<CtRegion[]>() : { data: [] as CtRegion[] };
+    for (const r of (arts ?? []).map(normalizeRegion)) {
+      const { error } = await s.supabase.from(CT_TABLES.regions).update({ config: patch(r.config) }).eq("id", r.id);
+      if (!error) artworkLayers++;
+    }
+  }
+  const layers = zones.map((r) => ({ id: r.id, name: r.name, label: r.config.photo.label }));
+  const out = { on: b.on, max: b.on ? max || CT_PHOTO_MULTI_MAX : 1, layers, artworkLayers };
+  if (!product.published_version) return NextResponse.json({ ...out, published: false });
+  const res = await publish(s, productId, origin);
+  if (!res.ok) return res;
+  const pub = (await res.json()) as { publish: CtPublishResponse };
+  return NextResponse.json({ ...out, published: true, version: pub.publish.version });
 }
 
 /**
@@ -925,23 +976,33 @@ export interface PhotoRequest {
   regionId: string;
   /** The customer's typed name (a style with params.askName puts it at the end of its prompt). */
   name: string;
+  /** A multi-photo zone (CtPhotoConfig.multi): the 2nd, 3rd… uploads (more "file" fields), in order. */
+  more: Array<{ data: Buffer; mime: string }>;
 }
 
 export async function readPhotoRequest(form: FormData): Promise<PhotoRequest | string> {
-  const file = form.get("file");
+  const files: Blob[] = form.getAll("file").flatMap((f) => (typeof f === "string" ? [] : [f as Blob]));
+  const file = files[0] ?? null;
   const name = cleanCustomerName(form.get("name"));
   // No file: only a typed name (a name-only zone draws it with its AI style).
   if (!(file instanceof Blob)) {
     if (!name) return "Thiếu file";
-    return { data: null, mime: "", style: String(form.get("style") ?? "original"), cutout: form.get("cutout") === "1", regionId: String(form.get("region") ?? ""), name };
+    return { data: null, mime: "", style: String(form.get("style") ?? "original"), cutout: form.get("cutout") === "1", regionId: String(form.get("region") ?? ""), name, more: [] };
   }
-  if (file.size > PHOTO_PROCESS_BYTES) return "Ảnh quá lớn (tối đa 8MB)";
-  const data = Buffer.from(await file.arrayBuffer());
-  const info = readImageInfo(data);
-  if (!info) return "File không phải ảnh PNG/JPEG/WebP hợp lệ";
+  if (files.length > CT_PHOTO_MULTI_MAX) return `Tối đa ${CT_PHOTO_MULTI_MAX} ảnh`;
+  const read: Array<{ data: Buffer; mime: string }> = [];
+  for (const f of files) {
+    if (f.size > PHOTO_PROCESS_BYTES) return "Ảnh quá lớn (tối đa 8MB)";
+    const buf = Buffer.from(await f.arrayBuffer());
+    const info = readImageInfo(buf);
+    if (!info) return "File không phải ảnh PNG/JPEG/WebP hợp lệ";
+    read.push({ data: buf, mime: info.mime });
+  }
+  const [{ data, mime }, ...more] = read;
   return {
+    more,
     data,
-    mime: info.mime,
+    mime,
     style: String(form.get("style") ?? "original"),
     cutout: form.get("cutout") === "1",
     regionId: String(form.get("region") ?? ""),
@@ -954,12 +1015,19 @@ export function requestImage(req: PhotoRequest): { data: Buffer; mime: string } 
   return req.data ? { data: req.data, mime: req.mime } : null;
 }
 
+/** The AI job of a request: the photo, a multi-photo zone's other uploads after it, the style, the name. */
+export function requestJob(req: PhotoRequest, style: CtPhotoStyleRef, aiStyle?: CtAiStyle): PhotoJob {
+  return { image: requestImage(req), ...(req.more.length ? { more: req.more } : {}), style, cutout: req.cutout, aiStyle, name: req.name };
+}
+
 /**
  * A request without a photo is only for a name-only zone (CtPhotoConfig.input "name") with an AI style; one with a
  * photo only for an upload zone. Returns the error to answer, or null when the request fits the zone.
  */
-export function photoInputError(req: PhotoRequest, cfg: Pick<CtPhotoConfig, "input">): string | null {
+export function photoInputError(req: PhotoRequest, cfg: Pick<CtPhotoConfig, "input" | "multi" | "maxPhotos">): string | null {
   const nameOnly = cfg.input === "name";
+  // Several photos only for a multi-photo zone, never more than it takes.
+  if (req.more.length && 1 + req.more.length > photoLimit(cfg)) return photoLimit(cfg) === 1 ? "Vùng này chỉ nhận 1 ảnh" : `Vùng này nhận tối đa ${photoLimit(cfg)} ảnh`;
   if (nameOnly && req.data) return "Vùng này chỉ nhận tên, không nhận ảnh";
   if (!nameOnly && !req.data) return "Thiếu file";
   if (nameOnly && !req.name) return "Please enter a name";
@@ -982,7 +1050,7 @@ function imageResponse(out: PhotoResult, headers: Record<string, string>, cut = 
 async function photoResponse(req: PhotoRequest, headers: Record<string, string>, aiStyle?: CtAiStyle): Promise<NextResponse> {
   if (!isPhotoStyleRef(req.style)) return NextResponse.json({ error: "Style không hợp lệ" }, { status: 400, headers });
   try {
-    const job = { image: requestImage(req), style: req.style, cutout: req.cutout, aiStyle, name: req.name };
+    const job = requestJob(req, req.style, aiStyle);
     return imageResponse(await processPhoto(job), headers, jobCutsOut(job));
   } catch (e) {
     const status = e instanceof PhotoConfigError ? 501 : 502;
@@ -1020,7 +1088,7 @@ export async function publicPhoto(productId: string, form: FormData, ip: string,
   if (!aiStylesConfigured()) return publicError("AI styles are not configured (CPA_API_KEY)", 501);
   const aiStyle = await loadAiStyle(db, style);
   if (!aiStyle) return publicError("This style is no longer available", 410);
-  const job = { image: requestImage(parsed), style: style as CtAiStyleRef, cutout: parsed.cutout, aiStyle, name: parsed.name };
+  const job = requestJob(parsed, style as CtAiStyleRef, aiStyle);
   // Same photo + same style version = already paid for: served from the cache, not counted.
   const hit = await cachedAiResult(job);
   if (hit) return imageResponse(hit, CORS_HEADERS, jobCutsOut(job));

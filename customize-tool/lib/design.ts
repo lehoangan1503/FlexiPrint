@@ -4,7 +4,7 @@
  */
 
 import { CT_FONTS } from "../config";
-import { CT_BASE_OPTION, CT_MAIN_KEY } from "../types";
+import { CT_BASE_OPTION, CT_MAIN_KEY, CT_PHOTO_MULTI_MAX } from "../types";
 import type {
   CtBasePlacement,
   CtPreviewBox,
@@ -278,8 +278,13 @@ function normalizePhotoConfig(p: CtPhotoConfig): CtPhotoConfig {
   const styleLabel = family === "face" && (!p.styleLabel?.trim() || p.styleLabel === "Choose style") ? "Filter" : p.styleLabel;
   // A typed name drawn by an AI style (input "name"): no fade at the frame's edge (it is lettering, not a cropped body).
   const nameOnly = p.input === "name";
+  // Several photos in one zone (CtPhotoConfig.multi): AI upload zones only.
+  const multi = p.multi === true && !nameOnly && Boolean(aiStyle);
+  const maxPhotos = Math.round(Number(p.maxPhotos) || 0);
   return {
     ...p,
+    multi: multi ? true : undefined,
+    maxPhotos: multi && maxPhotos > 0 ? Math.min(CT_PHOTO_MULTI_MAX, Math.max(1, maxPhotos)) : undefined,
     ...(nameOnly ? { input: "name" as const } : { input: undefined }),
     mode: nameOnly ? "ai" : mode,
     frame,
@@ -797,6 +802,11 @@ export function defaultRegionSelection(region: CtRegion, items: CtRegionItem[], 
  * upload, so with no photo (removed, or after a reload) there is nothing to show. The stored frame still applies
  * to customers' photos.
  */
+/** How many photos a zone takes: 1, or (CtPhotoConfig.multi) its maxPhotos / CT_PHOTO_MULTI_MAX. */
+export function photoLimit(cfg: Pick<CtPhotoConfig, "multi" | "maxPhotos">): number {
+  return cfg.multi ? Math.min(CT_PHOTO_MULTI_MAX, Math.max(1, cfg.maxPhotos || CT_PHOTO_MULTI_MAX)) : 1;
+}
+
 export function hasTestPhoto(sel: CtSelection[string] | undefined): boolean {
   return sel?.kind === "photo" && !!(sel.url || sel.sourceUrl);
 }

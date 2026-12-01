@@ -322,6 +322,13 @@
 .ct-filter.is-selected .ct-filter__dot { border-color: var(--ct-accent, #e5793b); box-shadow: 0 0 0 2px #fff inset, 0 0 0 1px var(--ct-accent, #e5793b); }
 .ct-filter.is-selected .ct-filter__label { color: var(--ct-accent, #e5793b); font-weight: 600; }
 .ct-dialog__tools { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; flex: 1 1 100%; }
+/* A multi-photo zone (CtPhotoConfig.multi): the customer's photos in order, each with ×. */
+.ct-dialog__photos { display: flex; flex-wrap: wrap; gap: 8px; flex: 1 1 100%; }
+.ct-dialog__photos[hidden] { display: none; }
+.ct-dialog__photo { position: relative; display: block; width: 60px; height: 60px; border-radius: 8px; overflow: visible; }
+.ct-dialog__photo img { width: 60px; height: 60px; object-fit: cover; border-radius: 8px; border: 2px solid var(--ct-accent, #e5793b); display: block; }
+.ct-dialog .ct-dialog__photo-n { position: absolute; left: 3px; bottom: 3px; display: block; min-width: 18px; padding: 0 4px; border-radius: 9px; background: rgba(0, 0, 0, .75); color: #fff; font-size: 11px; line-height: 18px; text-align: center; }
+.ct-dialog .ct-dialog__photo-x { position: absolute; top: -10px; right: -10px; width: 26px; height: 26px; padding: 0; border-radius: 50%; border: 1px solid rgba(0, 0, 0, .2); background: #fff; color: #111; font-size: 16px; line-height: 24px; cursor: pointer; }
 .ct-dialog__hint { font-size: 13px; color: rgba(0, 0, 0, 0.5); }
 .ct-dialog__canvas { cursor: move; user-select: none; -webkit-user-select: none; }
 /* Child zones (options of an option) sit under the option that opened them. */

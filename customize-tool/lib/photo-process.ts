@@ -42,6 +42,8 @@ export interface PhotoProcessRequest {
   centerOn?: FaceTargets | null;
   /** Extra multipart fields (the storefront sends its region id). */
   fields?: Record<string, string>;
+  /** A multi-photo zone (CtPhotoConfig.multi): the other photos, sent after `source` (images 2, 3… of the AI style). */
+  more?: Blob[];
   signal?: AbortSignal;
 }
 
@@ -88,9 +90,9 @@ export async function shrinkImage(file: Blob, maxPx: number): Promise<Blob> {
 }
 
 /** `cut` false = the server kept the picture whole (X-Ct-Cutout "0": an AI style with "Remove background" unticked). */
-async function serverStep(req: Pick<PhotoProcessRequest, "style" | "cutout" | "endpoint" | "fields" | "signal">, input: Blob | null): Promise<{ canvas: HTMLCanvasElement; cut: boolean }> {
+async function serverStep(req: Pick<PhotoProcessRequest, "style" | "cutout" | "endpoint" | "fields" | "signal">, input: Blob | null, more: Blob[] = []): Promise<{ canvas: HTMLCanvasElement; cut: boolean }> {
   const body = new FormData();
-  if (input) body.append("file", input, input.type === "image/png" ? "photo.png" : "photo.jpg");
+  for (const f of input ? [input, ...more] : []) body.append("file", f, f.type === "image/png" ? "photo.png" : "photo.jpg");
   body.append("style", req.style);
   body.append("cutout", req.cutout ? "1" : "0");
   for (const [k, v] of Object.entries(req.fields ?? {})) body.append(k, v);
@@ -107,7 +109,8 @@ async function serverStep(req: Pick<PhotoProcessRequest, "style" | "cutout" | "e
 
 export async function processPhoto(req: PhotoProcessRequest): Promise<Blob> {
   const input = await shrinkImage(req.source, isFaceStyle(req.style) ? FACE_PROCESS_MAX_PX : PROCESS_MAX_PX);
-  const step = needsServer(req.style, req.cutout) ? await serverStep(req, input) : { canvas: toCanvas(await blobToImage(input)), cut: true };
+  const more = await Promise.all((req.more ?? []).map((b) => shrinkImage(b, PROCESS_MAX_PX)));
+  const step = needsServer(req.style, req.cutout) ? await serverStep(req, input, more) : { canvas: toCanvas(await blobToImage(input)), cut: true };
   let canvas = step.canvas;
   const cutout = req.cutout && step.cut;
   // Face styles end at the jaw on purpose (services/face-detect): no fade into a body that isn't there.

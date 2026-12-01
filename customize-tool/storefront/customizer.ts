@@ -89,6 +89,7 @@ import {
   selectedMainId,
   selectedMainImageId,
   isLinkedLayer,
+  photoLimit,
 } from "../lib/design";
 import { IDENTITY_TRANSFORM, itemPlacement, photoFrameBox, resolvePhotoFrame, shapeBounds } from "../lib/geometry";
 import { faceTargets } from "../lib/face-center";
@@ -1323,10 +1324,12 @@ export class Customizer {
   }
 
   /** `source` null = a name-only zone: the server draws `name` with the style, no photo. */
-  private async startPhotoTask(r: CtRegion, source: Blob | null, style: CtPhotoStyleRef, optionId: string | null, name: string): Promise<CtStoredTask> {
+  private async startPhotoTask(r: CtRegion, source: Blob | null, style: CtPhotoStyleRef, optionId: string | null, name: string, more: Blob[] = []): Promise<CtStoredTask> {
     const blob = source ? await shrinkImage(source, 1600) : null;
     const body = new FormData();
-    if (blob) body.append("file", blob, blob.type === "image/png" ? "photo.png" : "photo.jpg");
+    // A multi-photo zone (CtPhotoConfig.multi): every photo as its own "file" field, in order (images 1..N).
+    const files = blob ? [blob, ...(await Promise.all(more.map((b) => shrinkImage(b, 1600))))] : [];
+    for (const f of files) body.append("file", f, f.type === "image/png" ? "photo.png" : "photo.jpg");
     body.append("region", r.id);
     body.append("style", style);
     body.append("cutout", "1");
@@ -1431,7 +1434,7 @@ export class Customizer {
         const cur = sel?.[r.id];
         if (!sel || (cur?.kind === "photo" && cur.url && cur.url !== url)) return;
         const stored = getTask(id);
-        const value: CtPhotoSelection = { kind: "photo", url, transform: { ...(stored?.transform ?? IDENTITY_TRANSFORM) }, style, sourceUrl: stored?.task.sourceUrl ?? null, optionId };
+        const value: CtPhotoSelection = { kind: "photo", url, transform: { ...(stored?.transform ?? IDENTITY_TRANSFORM) }, style, sourceUrl: stored?.task.sourceUrl ?? null, ...(stored?.task.sourceUrls ? { sourceUrls: stored.task.sourceUrls } : {}), optionId };
         if (design === this.active) this.change(r.id, value);
         else this.designs[design] = { ...sel, [r.id]: value };
       })
@@ -1543,7 +1546,7 @@ export class Customizer {
     const photoUrl = stored.task.photoUrl;
     if (photoUrl) {
       this.taskByPhoto.set(photoUrl, id);
-      sel[r.id] = { kind: "photo", url: photoUrl, transform: stored.transform, style, sourceUrl: stored.task.sourceUrl, optionId: stored.optionId };
+      sel[r.id] = { kind: "photo", url: photoUrl, transform: stored.transform, style, sourceUrl: stored.task.sourceUrl, ...(stored.task.sourceUrls ? { sourceUrls: stored.task.sourceUrls } : {}), optionId: stored.optionId };
     }
     this.selection = sel;
     this.renderOptions();
@@ -1690,7 +1693,7 @@ export class Customizer {
   /** The photo slots the popup holds: AI photo zones (server tasks) without sub-options, on the version shown. */
   private multiSlots(sel: CtSelection = this.selection): CtRegion[] {
     return this.shownRegions(sel).filter(
-      (r) => r.kind === "photo" && r.config.photo.input !== "name" && !r.config.options.list.length && this.usesTasks(r, r.config.photo.defaultStyle),
+      (r) => r.kind === "photo" && r.config.photo.input !== "name" && !r.config.photo.multi && !r.config.options.list.length && this.usesTasks(r, r.config.photo.defaultStyle),
     );
   }
 
@@ -2056,8 +2059,13 @@ export class Customizer {
     const magic = createMagicLoader(this.t("magic", "Cherivia magic"));
     const busy = magic.root;
     const stageBox = el("div", { class: "ct-dialog__stage" }, [canvas, empty, busy]);
-    const file = el("input", { type: "file", accept: "image/png,image/jpeg,image/webp", hidden: true });
-    const pick = el("button", { type: "button", class: "ct-btn ct-btn--ghost", text: this.t("choosePhoto", "Choose photo") });
+    /** A multi-photo zone (CtPhotoConfig.multi, 2026-12-01): 1..limit photos, all sent to the AI style together. */
+    const limit = photoLimit(cfg);
+    const multi = limit > 1;
+    const file = el("input", { type: "file", accept: "image/png,image/jpeg,image/webp", hidden: true, multiple: multi });
+    const pick = el("button", { type: "button", class: "ct-btn ct-btn--ghost", text: multi ? this.t("choosePhotos", "Choose photos") : this.t("choosePhoto", "Choose photo") });
+    if (multi) empty.replaceChildren(el("strong", { text: this.t("choosePhotos", "Choose photos") }), el("span", { text: `${this.t("dropPhotos", "JPG or PNG · 1 to")} ${limit} ${this.t("photoMany", "photos")}` }));
+    const photoStrip = el("div", { class: "ct-dialog__photos", hidden: true });
     const hint = el("span", { class: "ct-dialog__hint", text: this.t("placeHint", "Drag to move · corner to resize · ↻ to rotate") });
     // On the realistic piece (a task's phôi) the photo is not dragged: "Adjust position" shows the flat design to place
     // it, "Done" draws the piece again with it there.
@@ -2074,6 +2082,19 @@ export class Customizer {
     let photoUrl = current?.url ?? null;
     let t: CtTransform = { ...(current?.transform ?? IDENTITY_TRANSFORM) };
     let source: Blob | null = sourceUrl ? (this.localBlobs.get(sourceUrl) ?? null) : null;
+    /** A multi-photo zone: photos 2..N (source / sourceUrl = photo 1); blob null = a stored url, fetched when needed. */
+    let extra: Array<{ blob: Blob | null; url: string }> = multi && current?.sourceUrls && current.sourceUrls.length > 1 ? current.sourceUrls.slice(1).map((url) => ({ blob: this.localBlobs.get(url) ?? null, url })) : [];
+    const extraBlobs = (): Promise<Blob[]> =>
+      Promise.all(
+        extra.map(async (x): Promise<Blob> => {
+          if (x.blob) return x.blob;
+          const res = await fetch(x.url);
+          const got: Blob = await res.blob();
+          x.blob = got;
+          return got;
+        }),
+      );
+    const allSources = (): string[] | undefined => (multi && sourceUrl && extra.length ? [sourceUrl, ...extra.map((x) => x.url)] : undefined);
     let renders = new Map<CtPhotoStyleRef, Promise<string>>();
     if (photoUrl && current?.style === style && !redraw) renders.set(style, Promise.resolve(photoUrl));
     /** Blob URLs made by this dialog; the ones not applied are freed on close. */
@@ -2342,7 +2363,7 @@ export class Customizer {
             // The whole chain on the server (style → photo → the phôi with it): it goes on if the customer leaves.
             const blob: Blob = source ?? (await fetch(src).then((res) => res.blob()));
             source = blob;
-            const stored = await this.startPhotoTask(r, blob, next, optionId, nameFor(next));
+            const stored = await this.startPhotoTask(r, blob, next, optionId, nameFor(next), await extraBlobs());
             taskOf.set(next, stored.id);
             // Ready when the acrylic piece is drawn too; the loader's lines follow the task's step.
             return this.taskResult(stored.id, (stage) => {
@@ -2366,7 +2387,7 @@ export class Customizer {
                   source = blob;
                   const name = nameFor(next);
                   const centerOn = isAiStyleRef(next) ? faceTargets(this.tpl.config.print, shapeBounds(zoneNow().shape)) : null;
-                  return keep(await processPhoto({ source: blob, style: next, cutout: cfg.cutout, fadeCrop: cfg.fadeCrop, centerOn, endpoint: this.photoUrl, fields: { region: r.id, ...(name ? { name } : {}) } }));
+                  return keep(await processPhoto({ source: blob, more: await extraBlobs(), style: next, cutout: cfg.cutout, fadeCrop: cfg.fadeCrop, centerOn, endpoint: this.photoUrl, fields: { region: r.id, ...(name ? { name } : {}) } }));
                 })();
       renders.set(next, p);
       p.catch(() => renders.delete(next));
@@ -2425,27 +2446,75 @@ export class Customizer {
 
     pick.addEventListener("click", () => file.click());
     empty.addEventListener("click", () => file.click());
-    const useFile = (f: File) => {
-      if (!/^image\/(png|jpeg|webp)$/.test(f.type)) {
-        status.textContent = this.t("badFile", "Please choose a JPG, PNG or WEBP photo.");
+    /** Photos in the zone now (a multi-photo zone: photo 1 + the others). */
+    const photoCount = () => (sourceUrl ? 1 + extra.length : 0);
+    const setPick = () => {
+      if (!multi) {
+        if (sourceUrl) pick.textContent = this.t("changePhoto", "Change photo");
         return;
       }
-      source = f;
-      sourceUrl = keep(f);
+      pick.textContent = photoCount() ? `${this.t("addPhotos", "Add photos")} (${photoCount()}/${limit})` : this.t("choosePhotos", "Choose photos");
+      pick.disabled = photoCount() >= limit;
+    };
+    /** A multi-photo zone: a thumbnail per photo, in order, each with × (the AI runs again with the ones left). */
+    const renderStrip = () => {
+      photoStrip.hidden = !multi || !sourceUrl;
+      if (photoStrip.hidden || !sourceUrl) return photoStrip.replaceChildren();
+      const urls = [sourceUrl, ...extra.map((x) => x.url)];
+      photoStrip.replaceChildren(
+        ...urls.map((u, i) => {
+          const x = el("button", { type: "button", class: "ct-dialog__photo-x", "aria-label": `${this.t("removePhoto", "Remove photo")} ${i + 1}`, text: "×" });
+          x.addEventListener("click", () => {
+            if (i === 0) {
+              const next = extra.shift();
+              source = next?.blob ?? null;
+              sourceUrl = next?.url ?? null;
+            } else extra.splice(i - 1, 1);
+            photosChanged();
+          });
+          return el("div", { class: "ct-dialog__photo" }, [el("img", { src: u, alt: "" }), el("span", { class: "ct-dialog__photo-n", text: String(i + 1) }), x]);
+        }),
+      );
+    };
+    /** The photos changed: every style is drawn again from the new set. */
+    const photosChanged = () => {
       renders = new Map();
       clearThumbs();
       t = { ...IDENTITY_TRANSFORM };
-      pick.textContent = this.t("changePhoto", "Change photo");
+      setPick();
+      renderStrip();
       // The frame stays empty behind the spinner until the processed photo (cut-out + style) is ready.
       photoUrl = null;
       placing = false;
       void draw();
-      void show(style);
+      if (sourceUrl) void show(style);
+    };
+    const useFiles = (list: File[]) => {
+      const ok = list.filter((f) => /^image\/(png|jpeg|webp)$/.test(f.type));
+      status.textContent = ok.length < list.length ? this.t("badFile", "Please choose a JPG, PNG or WEBP photo.") : "";
+      if (!ok.length) return;
+      if (!multi) {
+        source = ok[0];
+        sourceUrl = keep(ok[0]);
+      } else {
+        // Added after the ones already there, up to the zone's limit.
+        const room = limit - photoCount();
+        const take = ok.slice(0, Math.max(0, room));
+        if (ok.length > room) status.textContent = `${this.t("maxPhotos", "Up to")} ${limit} ${this.t("photoMany", "photos")}`;
+        if (!take.length) return;
+        if (!sourceUrl) {
+          const first = take.shift() as File;
+          source = first;
+          sourceUrl = keep(first);
+        }
+        for (const f of take) extra.push({ blob: f, url: keep(f) });
+      }
+      photosChanged();
     };
     file.addEventListener("change", () => {
-      const f = file.files?.[0];
+      const list = Array.from(file.files ?? []);
       file.value = "";
-      if (f) useFile(f);
+      if (list.length) useFiles(list);
     });
     stageBox.addEventListener("dragover", (e) => {
       e.preventDefault();
@@ -2455,8 +2524,8 @@ export class Customizer {
     stageBox.addEventListener("drop", (e) => {
       e.preventDefault();
       stageBox.classList.remove("is-drop");
-      const f = e.dataTransfer?.files?.[0];
-      if (f) useFile(f);
+      const list = Array.from(e.dataTransfer?.files ?? []);
+      if (list.length) useFiles(multi ? list : list.slice(0, 1));
     });
 
     // "Adjust position" ↔ "Done": a new placement is drawn on the real piece again (the wait dialog, in the background).
@@ -2605,14 +2674,19 @@ export class Customizer {
     });
     const applyNow = () => {
       if (!photoUrl) return;
-      free([photoUrl, sourceUrl]);
-      // A task's photo is public already; its upload too (kept for fulfilment).
+      let sources = allSources();
+      free([photoUrl, sourceUrl, ...(sources ?? [])]);
+      // A task's photo is public already; its uploads too (kept for fulfilment).
       const tid = this.taskByPhoto.get(photoUrl);
-      if (tid) sourceUrl = getTask(tid)?.task.sourceUrl ?? sourceUrl;
-      this.change(r.id, { kind: "photo", url: photoUrl, transform: t, style, sourceUrl, optionId });
+      if (tid) {
+        const task = getTask(tid)?.task;
+        sourceUrl = task?.sourceUrl ?? sourceUrl;
+        if (task?.sourceUrls) sources = task.sourceUrls;
+      }
+      this.change(r.id, { kind: "photo", url: photoUrl, transform: t, style, sourceUrl, ...(sources ? { sourceUrls: sources } : {}), optionId });
       close();
       // Start uploading now so Add to cart finds them done.
-      for (const url of new Set([photoUrl, sourceUrl])) if (url) void this.uploadLocal(url).catch(() => undefined);
+      for (const url of new Set([photoUrl, sourceUrl, ...(sources ?? [])])) if (url) void this.uploadLocal(url).catch(() => undefined);
     };
     apply.addEventListener("click", applyNow);
 
@@ -2631,11 +2705,12 @@ export class Customizer {
           // The editor preview has no server task: the redraw running in this page goes in by itself when it is done.
           const st = style;
           const src = sourceUrl;
-          free([src]);
+          const srcs = allSources();
+          free([src, ...(srcs ?? [])]);
           close();
           void pending
             .then((url) => {
-              if (!this.destroyed) this.change(r.id, { kind: "photo", url, transform: { ...IDENTITY_TRANSFORM }, style: st, sourceUrl: src, optionId });
+              if (!this.destroyed) this.change(r.id, { kind: "photo", url, transform: { ...IDENTITY_TRANSFORM }, style: st, sourceUrl: src, ...(srcs ? { sourceUrls: srcs } : {}), optionId });
             })
             .catch(() => undefined);
           return;
@@ -2662,8 +2737,10 @@ export class Customizer {
     const controls: HTMLElement[] = [];
     if (!nameOnly && cfg.styles.some(asksName)) controls.push(nameRow);
     if (!nameOnly && cfg.styles.length > 1) controls.push(el("div", { class: "ct-dialog__style" }, [el("span", { class: "ct-dialog__style-label", text: cfg.styleLabel || this.t("filter", "Filter") }), styleRow]));
+    if (multi) controls.push(photoStrip);
     controls.push(el("div", { class: "ct-dialog__tools" }, nameOnly ? [adjust, hint] : [pick, adjust, file, hint]));
-    if (photoUrl) pick.textContent = this.t("changePhoto", "Change photo");
+    if (photoUrl) setPick();
+    renderStrip();
     dialog.append(
       el("div", { class: "ct-dialog__head" }, [el("strong", { text: cfg.label }), status]),
       stageBox,
@@ -2848,7 +2925,8 @@ export class Customizer {
         try {
           const url = await this.uploadLocal(v.url);
           const sourceUrl = v.sourceUrl ? await this.uploadLocal(v.sourceUrl) : null;
-          sel[id] = { ...v, url, sourceUrl };
+          const sourceUrls = v.sourceUrls?.length ? await Promise.all(v.sourceUrls.map((u) => this.uploadLocal(u))) : undefined;
+          sel[id] = { ...v, url, sourceUrl, ...(sourceUrls ? { sourceUrls } : {}) };
         } catch {
           throw new Error(this.t("uploadFailed", "Photo upload failed — please try again."));
         }
@@ -2934,7 +3012,11 @@ export class Customizer {
           if (typed) named(photoNameConfig(cfg).label || "Name", typed);
           this.zoneOptionProperty(r, sel, named);
           // Fulfilment may want to re-render from the untouched upload.
-          if (sel.sourceUrl && sel.sourceUrl !== sel.url) named(`_${cfg.label} (original)`, sel.sourceUrl);
+          if (sel.sourceUrls && sel.sourceUrls.length > 1) {
+            // A multi-photo zone: every upload, in order (photo 1 = the first).
+            named(`_${cfg.label} (photos)`, String(sel.sourceUrls.length));
+            sel.sourceUrls.forEach((u, i) => named(`_${cfg.label} (photo ${i + 1})`, u));
+          } else if (sel.sourceUrl && sel.sourceUrl !== sel.url) named(`_${cfg.label} (original)`, sel.sourceUrl);
         }
       }
     }

@@ -36,23 +36,31 @@ export function isNotTransparentError(e: unknown): boolean {
 export type StyleBackground = "clear" | "white" | "none";
 
 /** `name`: the customer's typed name — put in for [NAME] in the prompt, else added as "Name: …" at the very end when the
- * style's tick asks for it (params.askName). */
-export async function runStyleModel(style: CtAiStyle, image: ProviderImage | null, bg: StyleBackground, name?: string): Promise<ProviderImage> {
+ * style's tick asks for it (params.askName). `more`: a multi-photo zone's other photos (CtPhotoConfig.multi), sent after
+ * `image` — the customer's photos are images 1..N in upload order, the style's references after them. */
+export async function runStyleModel(style: CtAiStyle, image: ProviderImage | null, bg: StyleBackground, name?: string, more: ProviderImage[] = []): Promise<ProviderImage> {
   const p = normalizeAiStyleParams(style.params);
   const info = image ? readImageInfo(image.data) : null;
   // A fixed ratio is said in the prompt (the image API picks its canvas from the prompt, not from `size`) and the
   // answer padded to it exactly (drawCpa fit "pad"), so the picture fits the artwork / print area it was made for.
   const aspect = p.aspect === "auto" ? (info ? `${info.width}:${info.height}` : "1:1") : p.aspect;
   // The browser already shrinks photos to ~1600 px: a data URI is fine as the reference (Node's fetch reads data: URLs).
-  const uri = image ? `data:${image.mime};base64,${image.data.toString("base64")}` : null;
+  const toUri = (im: ProviderImage) => `data:${im.mime};base64,${im.data.toString("base64")}`;
+  const uri = image ? toUri(image) : null;
+  const photos = uri ? [uri, ...more.map(toUri)] : [];
+  const n = photos.length;
   // Style reference pictures go after the photo (image 2, 3…); a prompt that does not number them gets the order said.
   // A name-only zone (CtPhotoConfig.input "name") sends no photo: the references are images 1, 2….
   const refs = p.refUrls;
   const numbered = /\bimage\s*1\b/i.test(style.prompt);
+  // Several customer photos (multi-photo zone): always said, so the model knows which pictures are the customer's.
+  const many = n > 1 ? `Images 1–${n} are the customer's photos (${n} photos, in upload order). ` : "";
+  const refLine = !refs.length ? "" : `Image${refs.length > 1 ? `s ${n + 1}–${n + refs.length} are` : ` ${n + 1} is`} the style reference. `;
   const head =
-    !refs.length || numbered ? ""
-    : uri ? `Image 1 is the customer's photo; image${refs.length > 1 ? `s 2–${refs.length + 1} are` : " 2 is"} the style reference. `
-    : `Image${refs.length > 1 ? `s 1–${refs.length} are` : " 1 is"} the style reference. `;
+    n > 1 ? many + refLine
+    : !refs.length || numbered ? ""
+    : uri ? `Image 1 is the customer's photo; ${refLine.charAt(0).toLowerCase()}${refLine.slice(1)}`
+    : refLine;
   const body = style.prompt.trim();
   const tail =
     bg === "white" ? WHITE_BG
@@ -62,6 +70,6 @@ export async function runStyleModel(style: CtAiStyle, image: ProviderImage | nul
     : `\n\n${CT_AI_STYLE_CLEAR_BG_LINE}`;
   const shape = aiStyleAspectLine(p.aspect);
   const prompt = aiStylePromptWithName([head + body + tail, shape].filter(Boolean).join("\n\n"), p, name);
-  const out = await drawImage(CT_IMAGE_MODEL, prompt, uri ? [uri, ...refs] : refs, aspect, "pad", bg === "clear");
+  const out = await drawImage(CT_IMAGE_MODEL, prompt, [...photos, ...refs], aspect, "pad", bg === "clear");
   return { data: out.data, mime: out.mime };
 }

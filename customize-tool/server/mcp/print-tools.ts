@@ -39,6 +39,7 @@ import { canVaryMockups, failOrphans, makeProductBlank, mockupPrintSide, product
 import { CT_MOCKUP_BLOCK_REFS_MAX, badBlockRefs, mockupBlockList } from "../../lib/mockup-prompt";
 import { serviceSession } from "../char/product";
 import type { CtPackImage } from "../../types";
+import { CT_PHOTO_MULTI_MAX } from "../../types";
 import type { CtSession } from "../supabase";
 import { templateRow } from "../print-templates";
 import * as h from "../handlers";
@@ -74,6 +75,8 @@ interface LayerArg {
   input?: unknown;
   placeholder?: unknown;
   name_label?: unknown;
+  multi?: unknown;
+  max_photos?: unknown;
   zone?: unknown;
   mode?: unknown;
   tile?: unknown;
@@ -86,7 +89,7 @@ const LAYERS_DOC =
   'Layers, bottom first. Each: {"type": "clipart" | "text" | "photo" | "fill", "name": "…", "label": customer-facing question ("Choose your dog")}. ' +
   'clipart: "asset_ids" (library clipart ids — several = the customer picks one, first is the default) or "image_url" / "image_urls" (https pictures — a finished design: put in the library for you; a file on this machine → flexiprint_upload_image first), "x","y","w","h" (the box the picture is fitted into, sheet px), optional "rotation" (deg). ' +
   'text: "text", box x/y/w/h, "editable" (true = the customer types it, e.g. a name; false = fixed), "max_chars", "font" (Google font family), "font_size" px, "color" "#rrggbb". ' +
-  'photo: a customer photo zone, box x/y/w/h, "shape" "rect"|"ellipse", optional "styles" (AI style refs "ai:<id>" from list_ai_styles — the customer\'s photo is redrawn in the one they pick, by its demo picture) + "default_style"; "input": "name" = the customer only types a name (no upload) and the zone\'s AI style draws it — a prompt with [NAME], its reference pictures are image 1, 2… (e.g. a name lettered like the artwork); its typed-name field: "label" is shown above it, "placeholder" (hint inside, default "Enter a name"), "max_chars" (1–' + CT_AI_STYLE_NAME_MAX + ', default 12 — e.g. 30 for a whole line like "The Montgomery Family"); on an upload zone whose style asks a name, "name_label" / "placeholder" / "max_chars" set that field. ' +
+  'photo: a customer photo zone, box x/y/w/h, "shape" "rect"|"ellipse", optional "styles" (AI style refs "ai:<id>" from list_ai_styles — the customer\'s photo is redrawn in the one they pick, by its demo picture) + "default_style"; "input": "name" = the customer only types a name (no upload) and the zone\'s AI style draws it — a prompt with [NAME], its reference pictures are image 1, 2… (e.g. a name lettered like the artwork); its typed-name field: "label" is shown above it, "placeholder" (hint inside, default "Enter a name"), "max_chars" (1–' + CT_AI_STYLE_NAME_MAX + ', default 12 — e.g. 30 for a whole line like "The Montgomery Family"); on an upload zone whose style asks a name, "name_label" / "placeholder" / "max_chars" set that field; "multi": true (AI upload zone) = the customer adds 1.."max_photos" (≤ ' + CT_PHOTO_MULTI_MAX + ', default ' + CT_PHOTO_MULTI_MAX + ') photos in this ONE zone and its AI style gets them all (images 1..N, its refs after) — or set_photo_multi later. ' +
   'fill: covers a zone with a picture — "zone" (a template zone id, or "sheet" = the whole cut piece), "asset_ids" (options), "mode" "cover" (one picture, e.g. a background) | "tile" (a repeated pattern, "tile" px wide), "print_only" (true: printed but not drawn on the product photo — a background whose options each have their own mockup photo).';
 
 async function ownerOf(ctx: CtMcpContext, args: Record<string, unknown>, fallback: string | null): Promise<string> {
@@ -279,6 +282,8 @@ async function buildLayers(db: PrintDb, productId: string, spec: CtPrintSpec, ra
           },
         });
       }
+      // Several photos in this one zone (CtPhotoConfig.multi, 2026-12-01).
+      if (l.multi === true && config.photo.input !== "name") config.photo = { ...config.photo, multi: true, ...(Number(l.max_photos) > 0 ? { maxPhotos: Math.min(CT_PHOTO_MULTI_MAX, Math.round(Number(l.max_photos))) } : {}) };
       const shape: CtShape = str(l.shape) === "ellipse" ? { type: "ellipse", cx: box.x + box.w / 2, cy: box.y + box.h / 2, rx: box.w / 2, ry: box.h / 2 } : box;
       regions.push({ id, product_id: productId, name, kind: "photo", shape, config, sort_order: order });
     } else {

@@ -353,7 +353,19 @@ export interface CtPhotoConfig {
    * for an order (the zone is required).
    */
   sampleUrl?: string;
+  /**
+   * Several photos in this ONE zone (asked 2026-12-01, Trang / Caridora: "khách up 1 ảnh hay nhiều ảnh cũng được"): the
+   * customer adds as many photos as they like (up to `maxPhotos`, never more than CT_PHOTO_MULTI_MAX) and the zone's AI
+   * style gets them all at once — images 1..N in upload order, the style's reference pictures after — and draws ONE
+   * picture. AI styles only (a free / face zone ignores it). Every upload's link goes on the order line.
+   */
+  multi?: boolean;
+  /** With `multi`: most photos a customer may add (absent / 0 = CT_PHOTO_MULTI_MAX). */
+  maxPhotos?: number;
 }
+
+/** Most customer photos one multi-photo zone takes: the image model reads ≤ 17 pictures, the style's ≤ 4 refs included. */
+export const CT_PHOTO_MULTI_MAX = 12;
 
 /**
  * An image ("Object") zone holds one or more GROUPS. A group is one placed sub
@@ -1011,6 +1023,8 @@ export interface CtPhotoTask {
   photoUrl: string | null;
   /** The customer's upload as sent, public (kept for fulfilment). */
   sourceUrl: string | null;
+  /** A multi-photo zone (CtPhotoConfig.multi): every upload as sent, in order (sourceUrl = the first). */
+  sourceUrls?: string[];
   /** The latest phôi drawn with the photo (lib/photo-task-key phoiTaskKey says which design it shows). */
   phoi: CtPhotoTaskPhoi | null;
   /** The key of the phôi being drawn now, null = none. */
@@ -1729,6 +1743,8 @@ export interface CtPhotoSelection {
   style?: CtPhotoStyleRef;
   /** The customer's untouched upload, kept for fulfilment when url is a processed version. */
   sourceUrl?: string | null;
+  /** A multi-photo zone (CtPhotoConfig.multi): every untouched upload, in order (sourceUrl = the first). */
+  sourceUrls?: string[];
   /** Chosen sub-option (CtRegionConfig.options); absent / null = the zone's own shape. */
   optionId?: string | null;
 }

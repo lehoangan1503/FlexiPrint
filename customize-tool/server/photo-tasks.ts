@@ -36,7 +36,7 @@ import { cachedAiResult, jobCutsOut, processPhoto, type PhotoJob, type PhotoResu
 import { aiStylesConfigured } from "./ai/style-run";
 import { aiQuotaLeft, loadAiStyle, originAllowed, refundAiQuota, takeAiQuota, withOneRetry, type AiQuota } from "./ai-styles";
 import { loadBaseProduct } from "./base-products";
-import { CORS_HEADERS, NOT_PUBLISHED, photoInputError, photoRateLimited, publicError, publicJson, readLatestTemplate, readPhotoRequest, requestImage, SERVER_BUSY } from "./handlers";
+import { CORS_HEADERS, NOT_PUBLISHED, photoInputError, photoRateLimited, publicError, publicJson, readLatestTemplate, readPhotoRequest, requestJob, SERVER_BUSY } from "./handlers";
 import { ctPublicUploadPath, ctUpload } from "./storage";
 import { drawPhoi, promptFor } from "./version-phoi";
 import { phoiReference } from "./version-phoi-ref";
@@ -161,7 +161,7 @@ export async function createPhotoTask(productId: string, form: FormData, ip: str
   if (!aiStylesConfigured()) return publicError("AI styles are not configured (CPA_API_KEY)", 501);
   const aiStyle = await loadAiStyle(db, style);
   if (!aiStyle) return publicError("This style is no longer available", 410);
-  const job: PhotoJob = { image: requestImage(parsed), style: style as CtAiStyleRef, cutout: parsed.cutout, aiStyle, name: parsed.name };
+  const job: PhotoJob = requestJob(parsed, style as CtAiStyleRef, aiStyle);
   // Same photo + same style = already paid for (not counted), like public/photo.
   const hit = await cachedAiResult(job);
   if (!hit) {
@@ -186,6 +186,7 @@ export async function createPhotoTask(productId: string, form: FormData, ip: str
   void (async () => {
     let photoUrl: string;
     let sourceUrl: string | null;
+    let moreUrls: string[] = [];
     try {
       // A timeout / dropped connection (busy server, 2026-11-27) is tried once more before the task fails.
       const out = hit ?? (await withOneRetry(`photo task ${id}`, () => processPhoto(job)));
@@ -197,6 +198,9 @@ export async function createPhotoTask(productId: string, form: FormData, ip: str
           parsed.data ? ctUpload(ctPublicUploadPath(productId, "source", parsed.mime), parsed.data, parsed.mime) : Promise.resolve(null),
         ]),
       );
+      // A multi-photo zone: every other upload kept too (each one's link goes on the order).
+      if (parsed.more.length)
+        moreUrls = await withOneRetry(`photo task ${id} uploads`, () => Promise.all(parsed.more.map((m) => ctUpload(ctPublicUploadPath(productId, "source", m.mime), m.data, m.mime))));
     } catch (e) {
       // The customer got no picture: the drawing counted for it is given back.
       if (!hit) await refundAiQuota(ip);
@@ -206,7 +210,7 @@ export async function createPhotoTask(productId: string, form: FormData, ip: str
     try {
       // The phôi with the photo only when the deploy ticked "Phôi AI có ảnh khách" (off by default, 2026-11-10).
       const hasPhoi = tpl.config.customerPhoi === true && (tpl.config.versionPhoi ?? []).some((v) => v.mainId === mainId);
-      touch(task, { photoUrl, sourceUrl, stage: hasPhoi ? "phoi" : "done" });
+      touch(task, { photoUrl, sourceUrl, ...(moreUrls.length && sourceUrl ? { sourceUrls: [sourceUrl, ...moreUrls] } : {}), stage: hasPhoi ? "phoi" : "done" });
       // Until the customer places it, the photo sits as big as its zone allows (the identity transform: contain).
       if (hasPhoi) await phoiRound(db, task, { mainId, transform: { ...IDENTITY_TRANSFORM }, selection, optionId });
     } catch (e) {

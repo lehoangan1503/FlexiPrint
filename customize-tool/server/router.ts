@@ -56,6 +56,7 @@
  *   GET    public/quota/:productId       → { limit, left } AI drawings the customer has left today (multi-photo popup)
  *   (public/photo + public/tasks take several "file" fields for a multi-photo zone, CtPhotoConfig.multi — images 1..N)
  *   POST   products/:id/photo-multi      { on, max?, layer? } several photos in one photo zone (MCP set_photo_multi)
+ *   POST   products/:id/photo-fade       { on, layer? } a photo zone's cropped-edge fade on / off (MCP set_photo_fade)
  *
  * Jobs (server/jobs.ts) — any POST sent with ?async=1 that runs longer than a few seconds answers 202 CtJobPending:
  *   GET    jobs/:id · public/jobs/:id    202 while it runs, then the POST's own response
@@ -427,6 +428,8 @@ async function route(req: NextRequest, path: string[]): Promise<NextResponse> {
       return artworkLink.setPlacement(session, id, await readJson<unknown>(req));
     } else if (sub === "clone" && !path[3] && method === "POST") {
       return artworkLink.cloneProduct(session, id, await readJson<unknown>(req));
+    } else if (sub === "photo-fade" && !path[3] && method === "POST") {
+      return h.setPhotoFade(session, id, await readJson<unknown>(req), publicOrigin(req));
     } else if (sub === "photo-multi" && !path[3] && method === "POST") {
       return h.setPhotoMulti(session, id, await readJson<unknown>(req), publicOrigin(req));
     } else if (sub === "multi-photo" && !path[3] && method === "POST") {

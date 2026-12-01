@@ -139,6 +139,8 @@ What the web page does, a tool does — through the same handler, so the same ow
   set_photo_multi {product_id, layer: "Baby Photo", on: true, max?} (≤ 12; also set_artwork_layers photo "multi": true,
   "max_photos") — the dialog takes many files, the AI style gets them all (images 1..N, its refs after) and draws ONE
   picture; the order line lists every upload. Make the style's prompt work for 1 photo AND for many (update_ai_style).
+  A picture that fills its whole slot (that grid, a collage): set_photo_fade {product_id, layer, on: false} — no soft
+  fade where the frame crops it (default on: a pet cut at the chest melts into the art; also set_artwork_layers "fade").
   Customer AI drawings: a timeout / dropped
   connection is tried once more by itself; a drawing that still fails does not count against the customer's daily cap.
 - Price tables: list_price_tables; create_price_table / update_price_table — prices ALWAYS through the user (first call

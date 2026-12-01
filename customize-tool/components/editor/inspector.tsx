@@ -1407,7 +1407,10 @@ function PhotoProps(props: InspectorProps & { region: CtRegion }) {
         </CtButton>
       )}
 
-      {/* Subject cut-out + cropped-edge fade are always applied (lib/design.ts normalizePhotoConfig). */}
+      {/* Subject cut-out is always applied; the cropped-edge fade unless ticked off (noFade — API photo-fade, MCP set_photo_fade). */}
+      {!nameOnly && (
+        <CtCheckbox checked={cfg.photo.noFade !== true} onChange={(v) => set({ noFade: v ? undefined : true, fadeCrop: v })} label="Làm mờ mép ảnh chỗ khung cắt (bỏ tick khi ảnh phủ kín ô, vd lưới 9 ô)" />
+      )}
       <div className="space-y-2.5 rounded-md border p-2.5">
         <span className="text-[11px] font-medium uppercase tracking-wide text-muted-foreground">Style cho khách chọn</span>
         <div className={cx("grid rounded-md bg-muted p-0.5 text-xs", nameOnly ? "grid-cols-1" : "grid-cols-2")}>

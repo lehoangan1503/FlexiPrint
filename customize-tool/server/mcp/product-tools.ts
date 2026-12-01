@@ -10,6 +10,7 @@
  *   set_preview_box            POST products/:id/preview-box        (Deploy page: where the design sits on the preview photo)
  *   set_multi_photo            POST products/:id/multi-photo        (Deploy page "Popup nhiều ảnh": every photo slot in one popup)
  *   set_photo_multi            POST products/:id/photo-multi        (photo layer tick "Cho khách tải nhiều ảnh": N photos in ONE slot)
+ *   set_photo_fade             POST products/:id/photo-fade         (photo layer tick "Làm mờ mép ảnh": the cropped-edge fade)
  *   clear_failed_mockups       DELETE products/:id/mockups/failed   (Mockups tab "Xoá N ô lỗi")
  *   add_product_mockups        POST products/:id/assets role mockup (Mockups tab "Import mockup" — pictures made elsewhere)
  *   update_asset / delete_asset PATCH / DELETE assets/:id           (rename, swatch colour, move a variant; delete a picture)
@@ -25,7 +26,7 @@ import { normalizeProductConfig } from "../../lib/design";
 import { normalizePriceTableConfig } from "../../lib/pricing";
 import { str } from "../ai/llm";
 import { fetchImage } from "../char/files";
-import { deleteAsset, setMultiPhoto, setPhotoMulti, shopifyCreateCollection, updateAsset, uploadAsset } from "../handlers";
+import { deleteAsset, setMultiPhoto, setPhotoFade, setPhotoMulti, shopifyCreateCollection, updateAsset, uploadAsset } from "../handlers";
 import { cloneProduct, setPreviewBox } from "../artwork-link";
 import { fitArtworkToBase } from "../artwork-fit";
 import { clearFailedMockupJobs } from "../product-mockups";
@@ -191,6 +192,34 @@ export const CT_MCP_PRODUCT_TOOLS: CtMcpTool[] = [
         return json({ product_id: id, layers });
       }
       const out = await answer(await setPhotoMulti(s, id, { on: args.on, max: args.max, layer: args.layer }, siteUrl()));
+      return json({ product_id: id, ...out });
+    },
+  },
+  {
+    name: "set_photo_fade",
+    description:
+      "A customer-photo slot's cropped-edge fade (the photo layer's tick \"Làm mờ mép ảnh\"): on (default) = where the slot's frame crops the drawn subject, it fades out softly into the artwork (a pet cut at the chest); off = hard edges, the picture kept whole — for a picture that fills the whole slot (a 9-cell expression grid, a collage) where the fade eats the top row's hair and the bottom row's clothes. layer = the layer's name or label (part of it; every version's layer of that name), absent = every upload photo layer. Published → republished at once (no deploy); a product made from an artwork: the artwork's layer too. Photos already drawn keep their look — new ones follow. Without on → the photo layers and their current setting. → {fade, layers, published}.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        ...OPT_TASK_ARG,
+        product_id: { type: "string", description: "The product (or artwork)." },
+        on: { type: "boolean", description: "true = fade the cropped edge (default); false = keep hard edges." },
+        layer: { type: "string", description: "The photo layer's name or label (\"Baby Photo\"); absent = every upload photo layer." },
+      },
+      required: ["product_id"],
+    },
+    callers: ["agent", "user"],
+    run: async (ctx, args) => {
+      const s = await session(ctx, args);
+      const id = idOf(args, "product_id");
+      await owned(s, id);
+      if (typeof args.on !== "boolean") {
+        const { data: regions } = await s.supabase.from(CT_TABLES.regions).select("id,name,kind,config").eq("product_id", id).returns<Array<{ id: string; name: string; kind: string; config: { photo?: { label?: string; noFade?: boolean; input?: string } } }>>();
+        const layers = (regions ?? []).filter((r) => r.kind === "photo" && r.config.photo?.input !== "name").map((r) => ({ id: r.id, name: r.name, label: r.config.photo?.label ?? "", fade: r.config.photo?.noFade !== true }));
+        return json({ product_id: id, layers });
+      }
+      const out = await answer(await setPhotoFade(s, id, { on: args.on, layer: args.layer }, siteUrl()));
       return json({ product_id: id, ...out });
     },
   },

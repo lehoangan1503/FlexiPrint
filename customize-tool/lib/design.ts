@@ -243,7 +243,7 @@ export function regionForSelection(region: CtRegion, sel: CtSelection[string] | 
  * Drop unknown styles and keep defaultStyle inside the offered list.
  * A zone offers styles of ONE family, customer picks: free filters, face
  * filters, or AI styles (several since 2026-10-15, each with a demo picture).
- * Cut-out + cropped-edge fade are always on (no longer a per-zone choice), so
+ * Cut-out is always on; the cropped-edge fade too unless the zone sets noFade (2026-12-01), so
  * zones saved with them off pick them up too.
  */
 function normalizePhotoConfig(p: CtPhotoConfig): CtPhotoConfig {
@@ -289,7 +289,9 @@ function normalizePhotoConfig(p: CtPhotoConfig): CtPhotoConfig {
     mode: nameOnly ? "ai" : mode,
     frame,
     cutout: true,
-    fadeCrop: !nameOnly,
+    // The fade is on unless the zone turned it off (noFade, 2026-12-01).
+    noFade: p.noFade === true && !nameOnly ? true : undefined,
+    fadeCrop: !nameOnly && p.noFade !== true,
     styles: list,
     styleLabel,
     defaultStyle: list.includes(p.defaultStyle) ? p.defaultStyle : list[0],

@@ -481,19 +481,62 @@ export async function setPhotoMulti(s: CtSession, productId: string, body: unkno
   if (typeof b.on !== "boolean") return jsonError("on phải là true hoặc false", 400);
   const max = b.max === undefined || b.max === null ? 0 : Math.round(Number(b.max));
   if (!Number.isFinite(max) || max < 0 || max > CT_PHOTO_MULTI_MAX) return jsonError(`max: 0 (= ${CT_PHOTO_MULTI_MAX}) đến ${CT_PHOTO_MULTI_MAX}`, 400);
-  const want = typeof b.layer === "string" ? b.layer.trim().toLowerCase() : "";
-  const { data: rows, error: readErr } = await s.supabase.from(CT_TABLES.regions).select("*").eq("product_id", productId).returns<CtRegion[]>();
-  if (readErr) return jsonError(readErr.message, 500);
+  const zones = await photoZones(s, productId, b.layer, (r) => r.config.photo.styles.some(isAiStyleRef));
+  if (typeof zones === "string") return jsonError(zones, zones.startsWith("Không đọc") ? 500 : 400);
+  const patch = (cfg: CtRegion["config"]): CtRegion["config"] => ({ ...cfg, photo: { ...cfg.photo, multi: b.on ? true : undefined, maxPhotos: b.on && max ? max : undefined } });
+  const done = await patchPhotoZones(s, product, zones, patch);
+  if (typeof done === "string") return jsonError(done, 500);
+  const layers = zones.map((r) => ({ id: r.id, name: r.name, label: r.config.photo.label }));
+  const out = { on: b.on, max: b.on ? max || CT_PHOTO_MULTI_MAX : 1, layers, artworkLayers: done };
+  if (!product.published_version) return NextResponse.json({ ...out, published: false });
+  const res = await publish(s, productId, origin);
+  if (!res.ok) return res;
+  const pub = (await res.json()) as { publish: CtPublishResponse };
+  return NextResponse.json({ ...out, published: true, version: pub.publish.version });
+}
+
+/**
+ * POST products/:id/photo-fade { on, layer? } — "Làm mờ mép ảnh" of a photo zone (CtPhotoConfig.noFade, asked 2026-12-01,
+ * Caridora: a 9-cell grid fills its whole zone, the fade ate the top row's hair and the bottom row's shirts). on = the
+ * cropped edge fades (the default), off = the picture keeps hard edges. `layer` as photo-multi; absent = every upload
+ * zone. Same as the inspector tick; artwork layer too; republished at once.
+ */
+export async function setPhotoFade(s: CtSession, productId: string, body: unknown, origin: string): Promise<NextResponse> {
+  const product = await ownedProduct(s, productId);
+  if (!product) return jsonError("Không có quyền sửa sản phẩm này", 403);
+  const b = (body && typeof body === "object" ? body : {}) as { on?: unknown; layer?: unknown };
+  if (typeof b.on !== "boolean") return jsonError("on phải là true hoặc false", 400);
+  const zones = await photoZones(s, productId, b.layer, () => true);
+  if (typeof zones === "string") return jsonError(zones, zones.startsWith("Không đọc") ? 500 : 400);
+  const patch = (cfg: CtRegion["config"]): CtRegion["config"] => ({ ...cfg, photo: { ...cfg.photo, noFade: b.on ? undefined : true } });
+  const done = await patchPhotoZones(s, product, zones, patch);
+  if (typeof done === "string") return jsonError(done, 500);
+  const out = { fade: b.on, layers: zones.map((r) => ({ id: r.id, name: r.name, label: r.config.photo.label })), artworkLayers: done };
+  if (!product.published_version) return NextResponse.json({ ...out, published: false });
+  const res = await publish(s, productId, origin);
+  if (!res.ok) return res;
+  const pub = (await res.json()) as { publish: CtPublishResponse };
+  return NextResponse.json({ ...out, published: true, version: pub.publish.version });
+}
+
+/** A product's customer-upload photo zones (not name-only) passing `ok`, whose name / label holds `layer`; or the error. */
+async function photoZones(s: CtSession, productId: string, layer: unknown, ok: (r: CtRegion) => boolean): Promise<CtRegion[] | string> {
+  const want = typeof layer === "string" ? layer.trim().toLowerCase() : "";
+  const { data: rows, error } = await s.supabase.from(CT_TABLES.regions).select("*").eq("product_id", productId).returns<CtRegion[]>();
+  if (error) return `Không đọc được lớp: ${error.message}`;
   const zones = (rows ?? [])
     .filter((r) => r.kind === "photo")
     .map(normalizeRegion)
-    .filter((r) => r.config.photo.input !== "name" && r.config.photo.styles.some(isAiStyleRef))
+    .filter((r) => r.config.photo.input !== "name" && ok(r))
     .filter((r) => !want || r.name.toLowerCase().includes(want) || r.config.photo.label.toLowerCase().includes(want));
-  if (!zones.length) return jsonError(want ? `Không có lớp ảnh AI nào tên "${b.layer}"` : "Sản phẩm không có lớp ảnh khách dùng style AI", 400);
-  const patch = (cfg: CtRegion["config"]): CtRegion["config"] => ({ ...cfg, photo: { ...cfg.photo, multi: b.on ? true : undefined, maxPhotos: b.on && max ? max : undefined } });
+  return zones.length ? zones : want ? `Không có lớp ảnh khách nào hợp lệ tên "${layer}"` : "Sản phẩm không có lớp ảnh khách hợp lệ";
+}
+
+/** Writes `patch` on the zones and (a product made from an artwork) on the artwork's own layers → artwork layers set. */
+async function patchPhotoZones(s: CtSession, product: CtProduct, zones: CtRegion[], patch: (cfg: CtRegion["config"]) => CtRegion["config"]): Promise<number | string> {
   for (const r of zones) {
     const { error } = await s.supabase.from(CT_TABLES.regions).update({ config: patch(r.config) }).eq("id", r.id);
-    if (error) return jsonError(error.message, 500);
+    if (error) return error.message;
   }
   // Made from an artwork: the artwork's own layers too (product layer id = regionMap[artwork layer id]).
   const link = normalizeProductConfig(product.config).artworkLink;
@@ -507,13 +550,7 @@ export async function setPhotoMulti(s: CtSession, productId: string, body: unkno
       if (!error) artworkLayers++;
     }
   }
-  const layers = zones.map((r) => ({ id: r.id, name: r.name, label: r.config.photo.label }));
-  const out = { on: b.on, max: b.on ? max || CT_PHOTO_MULTI_MAX : 1, layers, artworkLayers };
-  if (!product.published_version) return NextResponse.json({ ...out, published: false });
-  const res = await publish(s, productId, origin);
-  if (!res.ok) return res;
-  const pub = (await res.json()) as { publish: CtPublishResponse };
-  return NextResponse.json({ ...out, published: true, version: pub.publish.version });
+  return artworkLayers;
 }
 
 /**

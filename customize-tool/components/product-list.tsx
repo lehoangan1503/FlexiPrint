@@ -192,11 +192,37 @@ export function CustomizeProductList({
         .catch(() => undefined);
   };
 
+  /**
+   * Back to the same spot (asked 2026-12-02): opening a card notes the scroll and how many cards were loaded; on the
+   * way back the list loads that many again and scrolls there once. Read once on mount, then forgotten.
+   */
+  const backKey = `ct-list-back:${kind ?? "all"}`;
+  const [firstSpot] = useState<{ y: number; n: number } | null>(() => {
+    if (typeof window === "undefined") return null;
+    try {
+      const raw = sessionStorage.getItem(backKey);
+      sessionStorage.removeItem(backKey);
+      return raw ? JSON.parse(raw) : null;
+    } catch {
+      return null;
+    }
+  });
+  const restore = useRef(firstSpot);
+  const noteSpot = (e: React.MouseEvent) => {
+    if (!(e.target as HTMLElement).closest("a[href]")) return;
+    try {
+      sessionStorage.setItem(backKey, JSON.stringify({ y: window.scrollY, n: products.length }));
+    } catch {
+      // private mode: just no restore
+    }
+  };
+
   const load = useCallback(async (q: string) => {
     const seq = ++reqSeq.current;
     setLoading(true);
     try {
-      const r = await ctApi.listProductsPage(q, kind, 0, PAGE_SIZE, "saved");
+      const want = !q && restore.current ? Math.max(PAGE_SIZE, restore.current.n) : PAGE_SIZE;
+      const r = await ctApi.listProductsPage(q, kind, 0, want, "saved");
       if (seq !== reqSeq.current) return;
       setProducts(r.products);
       setPage({ total: r.total, more: r.more, next: r.next });
@@ -223,8 +249,21 @@ export function CustomizeProductList({
   const toggleOwner = (id: string) => void saveOwners(activeOwners.includes(id) ? activeOwners.filter((x) => x !== id) : [...activeOwners, id]);
   const clearOwners = () => void saveOwners([]);
 
+  // Scroll back once the restored list is on screen (images may still grow the page: try a few frames).
   useEffect(() => {
-    const t = setTimeout(() => void load(search.trim()), 250);
+    const spot = restore.current;
+    if (loading || !spot) return;
+    restore.current = null;
+    let tries = 0;
+    const go = () => {
+      window.scrollTo(0, spot.y);
+      if (Math.abs(window.scrollY - spot.y) > 2 && ++tries < 20) setTimeout(go, 50);
+    };
+    requestAnimationFrame(go);
+  }, [loading]);
+
+  useEffect(() => {
+    const t = setTimeout(() => void load(search.trim()), restore.current ? 0 : 250);
     return () => clearTimeout(t);
   }, [search, load]);
 
@@ -256,7 +295,7 @@ export function CustomizeProductList({
   };
 
   return (
-    <div>
+    <div onClickCapture={noteSpot}>
       <div className="mb-6 flex flex-wrap items-center justify-between gap-4">
         {tabs}
         <div className="ml-auto flex flex-wrap items-center gap-3">

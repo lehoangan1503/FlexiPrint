@@ -137,8 +137,9 @@ What the web page does, a tool does — through the same handler, so the same ow
   ONE popup on the store for every slot (preview left, slots right, AI jobs side by side) — live at once, no deploy;
   only when the user asks for it (it is the owner's per-product choice).
   Several photos in ONE slot ("khách up 1 ảnh hay nhiều ảnh cũng được" — a 9-expression baby grid from 1..N photos):
-  set_photo_multi {product_id, layer: "Baby Photo", on: true, max?} (≤ 12; also set_artwork_layers photo "multi": true,
-  "max_photos") — the dialog takes many files, the AI style gets them all (images 1..N, its refs after) and draws ONE
+  set_photo_multi {product_id, layer: "Baby Photo", on: true, max?, exact?} (≤ 12; also set_artwork_layers photo "multi": true,
+  "max_photos", "exact_count"; exact = the customer must send exactly max photos, else 1..max and the prompt copes; an
+  OLD one-photo product is upgraded the same way — set_photo_multi on the product, published again by itself) — the dialog takes many files, the AI style gets them all (images 1..N, its refs after) and draws ONE
   picture; the order line lists every upload. Make the style's prompt work for 1 photo AND for many (update_ai_style).
   A picture that fills its whole slot (that grid, a collage): set_photo_fade {product_id, layer, on: false} — no soft
   fade where the frame crops it (default on: a pet cut at the chest melts into the art; also set_artwork_layers "fade").

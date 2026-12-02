@@ -1371,7 +1371,10 @@ function PhotoProps(props: InspectorProps & { region: CtRegion }) {
               <CtInput type="number" min={1} max={CT_PHOTO_MULTI_MAX} value={cfg.photo.maxPhotos ?? ""} onChange={(e) => set({ maxPhotos: e.target.value ? Math.min(CT_PHOTO_MULTI_MAX, Math.max(1, Math.round(Number(e.target.value)))) : undefined })} />
             </CtField>
           )}
-          {cfg.photo.multi && <p className="text-[11px] leading-snug text-muted-foreground">Ảnh khách là image 1..N theo thứ tự tải, ảnh tham chiếu của style nằm sau. Prompt nên nói rõ cách làm khi có 1 ảnh và khi có nhiều ảnh.</p>}
+          {cfg.photo.multi && (
+            <CtCheckbox checked={cfg.photo.exactPhotos === true} onChange={(v) => set({ exactPhotos: v ? true : undefined })} label="Bắt buộc tải đủ đúng số ảnh này (thiếu thì báo khách, không cho Add to cart)" />
+          )}
+          {cfg.photo.multi && <p className="text-[11px] leading-snug text-muted-foreground">Ảnh khách là image 1..N theo thứ tự tải, ảnh tham chiếu của style nằm sau. {cfg.photo.exactPhotos ? "Khách luôn gửi đủ số ảnh trên." : "Không tick: khách gửi ít hơn cũng được — prompt phải tự xử lý khi có 1 ảnh và khi có nhiều ảnh."}</p>}
         </div>
       )}
       {zoneAsksName && (

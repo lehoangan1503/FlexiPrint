@@ -468,7 +468,7 @@ export async function publish(s: CtSession, productId: string, origin: string): 
 }
 
 /**
- * POST products/:id/photo-multi { on, max?, layer? } — "Nhiều ảnh trong một ô" (CtPhotoConfig.multi, asked 2026-12-01): the
+ * POST products/:id/photo-multi { on, max?, layer?, exact? } (exact: the customer must add exactly max photos) — "Nhiều ảnh trong một ô" (CtPhotoConfig.multi, asked 2026-12-01): the
  * customer adds 1..max photos in ONE photo zone and its AI style draws one picture from all of them. `layer` = a photo
  * layer's name or label (part of it, any case) — every version's layer of that name; absent = every AI upload zone.
  * The editor's tick (inspector "Cho khách tải nhiều ảnh") writes the same fields through Save. A product made from an
@@ -477,17 +477,18 @@ export async function publish(s: CtSession, productId: string, origin: string): 
 export async function setPhotoMulti(s: CtSession, productId: string, body: unknown, origin: string): Promise<NextResponse> {
   const product = await ownedProduct(s, productId);
   if (!product) return jsonError("Không có quyền sửa sản phẩm này", 403);
-  const b = (body && typeof body === "object" ? body : {}) as { on?: unknown; max?: unknown; layer?: unknown };
+  const b = (body && typeof body === "object" ? body : {}) as { on?: unknown; max?: unknown; layer?: unknown; exact?: unknown };
   if (typeof b.on !== "boolean") return jsonError("on phải là true hoặc false", 400);
+  if (b.exact !== undefined && typeof b.exact !== "boolean") return jsonError("exact phải là true hoặc false", 400);
   const max = b.max === undefined || b.max === null ? 0 : Math.round(Number(b.max));
   if (!Number.isFinite(max) || max < 0 || max > CT_PHOTO_MULTI_MAX) return jsonError(`max: 0 (= ${CT_PHOTO_MULTI_MAX}) đến ${CT_PHOTO_MULTI_MAX}`, 400);
   const zones = await photoZones(s, productId, b.layer, (r) => r.config.photo.styles.some(isAiStyleRef));
   if (typeof zones === "string") return jsonError(zones, zones.startsWith("Không đọc") ? 500 : 400);
-  const patch = (cfg: CtRegion["config"]): CtRegion["config"] => ({ ...cfg, photo: { ...cfg.photo, multi: b.on ? true : undefined, maxPhotos: b.on && max ? max : undefined } });
+  const patch = (cfg: CtRegion["config"]): CtRegion["config"] => ({ ...cfg, photo: { ...cfg.photo, multi: b.on ? true : undefined, maxPhotos: b.on && max ? max : undefined, exactPhotos: b.on && (b.exact === undefined ? cfg.photo.exactPhotos : b.exact) ? true : undefined } });
   const done = await patchPhotoZones(s, product, zones, patch);
   if (typeof done === "string") return jsonError(done, 500);
   const layers = zones.map((r) => ({ id: r.id, name: r.name, label: r.config.photo.label }));
-  const out = { on: b.on, max: b.on ? max || CT_PHOTO_MULTI_MAX : 1, layers, artworkLayers: done };
+  const out = { on: b.on, max: b.on ? max || CT_PHOTO_MULTI_MAX : 1, exact: b.on && b.exact === true, layers, artworkLayers: done };
   if (!product.published_version) return NextResponse.json({ ...out, published: false });
   const res = await publish(s, productId, origin);
   if (!res.ok) return res;
@@ -1061,8 +1062,10 @@ export function requestJob(req: PhotoRequest, style: CtPhotoStyleRef, aiStyle?: 
  * A request without a photo is only for a name-only zone (CtPhotoConfig.input "name") with an AI style; one with a
  * photo only for an upload zone. Returns the error to answer, or null when the request fits the zone.
  */
-export function photoInputError(req: PhotoRequest, cfg: Pick<CtPhotoConfig, "input" | "multi" | "maxPhotos">): string | null {
+export function photoInputError(req: PhotoRequest, cfg: Pick<CtPhotoConfig, "input" | "multi" | "maxPhotos" | "exactPhotos">): string | null {
   const nameOnly = cfg.input === "name";
+  // Exactly N photos (CtPhotoConfig.exactPhotos): fewer are refused, in English (the customer reads it).
+  if (!nameOnly && req.data && cfg.multi && cfg.exactPhotos && 1 + req.more.length !== photoLimit(cfg)) return `Please upload exactly ${photoLimit(cfg)} photos`;
   // Several photos only for a multi-photo zone, never more than it takes.
   if (req.more.length && 1 + req.more.length > photoLimit(cfg)) return photoLimit(cfg) === 1 ? "Vùng này chỉ nhận 1 ảnh" : `Vùng này nhận tối đa ${photoLimit(cfg)} ảnh`;
   if (nameOnly && req.data) return "Vùng này chỉ nhận tên, không nhận ảnh";

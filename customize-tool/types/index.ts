@@ -363,6 +363,11 @@ export interface CtPhotoConfig {
   /** With `multi`: most photos a customer may add (absent / 0 = CT_PHOTO_MULTI_MAX). */
   maxPhotos?: number;
   /**
+   * With `multi` (asked 2026-12-02): the customer must add EXACTLY maxPhotos photos — fewer = an English warning, no
+   * drawing, no Apply / Add to cart. Off = 1..maxPhotos, the style's prompt handles any count.
+   */
+  exactPhotos?: boolean;
+  /**
    * The cropped-edge fade turned OFF for this zone (asked 2026-12-01, Caridora: a 9-cell grid fills the whole zone and
    * the fade ate the top row's hair and the bottom row's shirts). `fadeCrop` is worked out from it (lib/design.ts) —
    * absent = the fade stays on, as every zone had. Inspector tick, API POST products/:id/photo-fade, MCP set_photo_fade.

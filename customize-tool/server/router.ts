@@ -55,7 +55,7 @@
  *   POST   public/tasks/:taskId/phoi     { mainId, transform, selection, optionId } → { task } (the phôi again for that design)
  *   GET    public/quota/:productId       → { limit, left } AI drawings the customer has left today (multi-photo popup)
  *   (public/photo + public/tasks take several "file" fields for a multi-photo zone, CtPhotoConfig.multi — images 1..N)
- *   POST   products/:id/photo-multi      { on, max?, layer? } several photos in one photo zone (MCP set_photo_multi)
+ *   POST   products/:id/photo-multi      { on, max?, layer?, exact? } several photos in one photo zone (MCP set_photo_multi)
  *   POST   products/:id/photo-fade       { on, layer? } a photo zone's cropped-edge fade on / off (MCP set_photo_fade)
  *
  * Jobs (server/jobs.ts) — any POST sent with ?async=1 that runs longer than a few seconds answers 202 CtJobPending:

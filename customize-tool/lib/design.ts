@@ -285,6 +285,7 @@ function normalizePhotoConfig(p: CtPhotoConfig): CtPhotoConfig {
     ...p,
     multi: multi ? true : undefined,
     maxPhotos: multi && maxPhotos > 0 ? Math.min(CT_PHOTO_MULTI_MAX, Math.max(1, maxPhotos)) : undefined,
+    exactPhotos: multi && p.exactPhotos === true ? true : undefined,
     ...(nameOnly ? { input: "name" as const } : { input: undefined }),
     mode: nameOnly ? "ai" : mode,
     frame,
@@ -807,6 +808,11 @@ export function defaultRegionSelection(region: CtRegion, items: CtRegionItem[], 
 /** How many photos a zone takes: 1, or (CtPhotoConfig.multi) its maxPhotos / CT_PHOTO_MULTI_MAX. */
 export function photoLimit(cfg: Pick<CtPhotoConfig, "multi" | "maxPhotos">): number {
   return cfg.multi ? Math.min(CT_PHOTO_MULTI_MAX, Math.max(1, cfg.maxPhotos || CT_PHOTO_MULTI_MAX)) : 1;
+}
+
+/** How many photos a zone needs at least: its limit when CtPhotoConfig.exactPhotos, else 1. */
+export function photoMinimum(cfg: Pick<CtPhotoConfig, "multi" | "maxPhotos" | "exactPhotos">): number {
+  return cfg.multi && cfg.exactPhotos ? photoLimit(cfg) : 1;
 }
 
 export function hasTestPhoto(sel: CtSelection[string] | undefined): boolean {

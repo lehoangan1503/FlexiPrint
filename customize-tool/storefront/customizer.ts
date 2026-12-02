@@ -90,6 +90,7 @@ import {
   selectedMainImageId,
   isLinkedLayer,
   photoLimit,
+  photoMinimum,
 } from "../lib/design";
 import { IDENTITY_TRANSFORM, itemPlacement, photoFrameBox, resolvePhotoFrame, shapeBounds } from "../lib/geometry";
 import { faceTargets } from "../lib/face-center";
@@ -2062,9 +2063,11 @@ export class Customizer {
     /** A multi-photo zone (CtPhotoConfig.multi, 2026-12-01): 1..limit photos, all sent to the AI style together. */
     const limit = photoLimit(cfg);
     const multi = limit > 1;
+    /** CtPhotoConfig.exactPhotos: nothing is drawn until exactly `limit` photos are in. */
+    const need = photoMinimum(cfg);
     const file = el("input", { type: "file", accept: "image/png,image/jpeg,image/webp", hidden: true, multiple: multi });
     const pick = el("button", { type: "button", class: "ct-btn ct-btn--ghost", text: multi ? this.t("choosePhotos", "Choose photos") : this.t("choosePhoto", "Choose photo") });
-    if (multi) empty.replaceChildren(el("strong", { text: this.t("choosePhotos", "Choose photos") }), el("span", { text: `${this.t("dropPhotos", "JPG or PNG · 1 to")} ${limit} ${this.t("photoMany", "photos")}` }));
+    if (multi) empty.replaceChildren(el("strong", { text: this.t("choosePhotos", "Choose photos") }), el("span", { text: need > 1 ? `${this.t("dropExact", "JPG or PNG · exactly")} ${limit} ${this.t("photoMany", "photos")}` : `${this.t("dropPhotos", "JPG or PNG · 1 to")} ${limit} ${this.t("photoMany", "photos")}` }));
     const photoStrip = el("div", { class: "ct-dialog__photos", hidden: true });
     const hint = el("span", { class: "ct-dialog__hint", text: this.t("placeHint", "Drag to move · corner to resize · ↻ to rotate") });
     // On the realistic piece (a task's phôi) the photo is not dragged: "Adjust position" shows the flat design to place
@@ -2397,7 +2400,7 @@ export class Customizer {
     const show = async (next: CtPhotoStyleRef) => {
       style = next;
       markStyle();
-      if (!sourceUrl) return;
+      if (!sourceUrl || 1 + extra.length < need) return;
       const token = ++job;
       status.textContent = "";
       // Anything not rendered yet shows the spinner; the untouched upload is never drawn in the frame.
@@ -2487,6 +2490,11 @@ export class Customizer {
       photoUrl = null;
       placing = false;
       void draw();
+      // Exactly N photos: no drawing (and no Apply) until they are all in — the customer is told how many are missing.
+      if (sourceUrl && photoCount() < need) {
+        status.textContent = `${this.t("needExact", "Please upload exactly")} ${need} ${this.t("photoMany", "photos")} (${photoCount()}/${need})`;
+        return;
+      }
       if (sourceUrl) void show(style);
     };
     const useFiles = (list: File[]) => {
@@ -2674,6 +2682,10 @@ export class Customizer {
     });
     const applyNow = () => {
       if (!photoUrl) return;
+      if (photoCount() < need) {
+        status.textContent = `${this.t("needExact", "Please upload exactly")} ${need} ${this.t("photoMany", "photos")} (${photoCount()}/${need})`;
+        return;
+      }
       let sources = allSources();
       free([photoUrl, sourceUrl, ...(sources ?? [])]);
       // A task's photo is public already; its uploads too (kept for fulfilment).

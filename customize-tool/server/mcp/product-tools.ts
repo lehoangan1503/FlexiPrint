@@ -176,6 +176,7 @@ export const CT_MCP_PRODUCT_TOOLS: CtMcpTool[] = [
         on: { type: "boolean", description: "true = 1..max photos in the slot; false = one photo (as before)." },
         max: { type: "number", description: "Most photos a customer may add, 1–12 (absent / 0 = 12, the image model's room)." },
         layer: { type: "string", description: "The photo layer's name or label (\"Baby Photo\"); absent = every AI photo layer." },
+        exact: { type: "boolean", description: "true = the customer must add EXACTLY max photos (fewer → an English warning, no drawing, no Add to cart); false = 1..max, the style's prompt must handle any count. Absent = unchanged." },
       },
       required: ["product_id"],
     },
@@ -188,10 +189,10 @@ export const CT_MCP_PRODUCT_TOOLS: CtMcpTool[] = [
         const { data: regions } = await s.supabase.from(CT_TABLES.regions).select("id,name,kind,config").eq("product_id", id).returns<Array<{ id: string; name: string; kind: string; config: { photo?: { label?: string; multi?: boolean; maxPhotos?: number; input?: string; styles?: string[] } } }>>();
         const layers = (regions ?? [])
           .filter((r) => r.kind === "photo")
-          .map((r) => ({ id: r.id, name: r.name, label: r.config.photo?.label ?? "", ai: (r.config.photo?.styles ?? []).some((x) => x.startsWith("ai:")) && r.config.photo?.input !== "name", multi: r.config.photo?.multi === true, max: r.config.photo?.multi ? r.config.photo.maxPhotos || 12 : 1 }));
+          .map((r) => ({ id: r.id, name: r.name, label: r.config.photo?.label ?? "", ai: (r.config.photo?.styles ?? []).some((x) => x.startsWith("ai:")) && r.config.photo?.input !== "name", multi: r.config.photo?.multi === true, max: r.config.photo?.multi ? r.config.photo.maxPhotos || 12 : 1, exact: r.config.photo?.multi === true && (r.config.photo as { exactPhotos?: boolean }).exactPhotos === true }));
         return json({ product_id: id, layers });
       }
-      const out = await answer(await setPhotoMulti(s, id, { on: args.on, max: args.max, layer: args.layer }, siteUrl()));
+      const out = await answer(await setPhotoMulti(s, id, { on: args.on, max: args.max, layer: args.layer, exact: typeof args.exact === "boolean" ? args.exact : undefined }, siteUrl()));
       return json({ product_id: id, ...out });
     },
   },

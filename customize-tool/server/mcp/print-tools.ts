@@ -40,6 +40,25 @@ import { CT_MOCKUP_BLOCK_REFS_MAX, badBlockRefs, mockupBlockList } from "../../l
 import { serviceSession } from "../char/product";
 import type { CtPackImage } from "../../types";
 import { CT_PHOTO_MULTI_MAX } from "../../types";
+import { normalizeCustomerPhoto } from "../../lib/deploy-draft";
+
+/** create_artwork_product / set_artwork_layers customer_photo (2026-12-02): the photo button rule kept on the artwork, copied to its products. */
+const ARTWORK_PHOTO_PROP = {
+  type: "object",
+  description:
+    'The customer photo BUTTON for this artwork\'s products (a plain upload on the Shopify page — the photos kept as they are, links in the order, no AI; not a photo layer): {"enabled": true, "label": "Your pets\' photos", "max_photos": 1..10, "exact_count": true = Add to cart only with EXACTLY max_photos photos, "required": true}. Kept on the artwork and copied to every product made from it afterwards (make_product_from_artwork); a product already made → save_deploy_draft customer_photo. {"enabled": false} = no button.',
+} as const;
+
+async function saveArtworkPhoto(db: PrintDb, id: string, raw: unknown): Promise<unknown> {
+  if (!raw || typeof raw !== "object") return undefined;
+  const p = raw as Record<string, unknown>;
+  const { data } = await db.from(CT_TABLES.products).select("config").eq("id", id).maybeSingle<{ config: Record<string, unknown> | null }>();
+  const cfg = normalizeProductConfig(data?.config);
+  const customerPhoto = normalizeCustomerPhoto({ ...cfg.customerPhoto, ...p, ...(p.max_photos !== undefined ? { maxPhotos: p.max_photos } : {}), ...(p.exact_count !== undefined ? { exact: p.exact_count === true } : {}) });
+  const { error } = await db.from(CT_TABLES.products).update({ config: { ...(data?.config ?? {}), customerPhoto } }).eq("id", id);
+  if (error) throw new Error(error.message);
+  return customerPhoto;
+}
 import type { CtSession } from "../supabase";
 import { templateRow } from "../print-templates";
 import * as h from "../handlers";
@@ -584,6 +603,7 @@ export const CT_MCP_PRINT_TOOLS: CtMcpTool[] = [
         template_id: { type: "string", description: "Old way: a khuôn of list_print_templates when no base fits." },
         name: { type: "string", description: "Artwork name." },
         layers: { type: "array", items: { type: "object" }, description: LAYERS_DOC },
+        customer_photo: ARTWORK_PHOTO_PROP,
         task_id: { type: "string", description: "Agent: the task the artwork is for (its user owns it)." },
       },
       required: ["name", "layers"],
@@ -613,8 +633,9 @@ export const CT_MCP_PRINT_TOOLS: CtMcpTool[] = [
         await ctx.db.from(CT_TABLES.products).delete().eq("id", product.id);
         throw e;
       }
+      const customerPhoto = await saveArtworkPhoto(ctx.db, product.id, args.customer_photo);
       const bundle = await loadArtwork(ctx.db, product.id);
-      return json({ artwork_id: product.id, product_id: product.id, base: base ? { id: base.id, name: base.name } : null, editor: editorUrl(product.id), safeZone: bundle ? await safeReport(bundle) : [], next: "render_artwork to look at it; set_artwork_layers to fix; make_product_from_artwork {artwork_id, base_product_id} to sell it." });
+      return json({ artwork_id: product.id, product_id: product.id, ...(customerPhoto ? { customerPhoto } : {}), base: base ? { id: base.id, name: base.name } : null, editor: editorUrl(product.id), safeZone: bundle ? await safeReport(bundle) : [], next: "render_artwork to look at it; set_artwork_layers to fix; make_product_from_artwork {artwork_id, base_product_id} to sell it." });
     },
   },
   {
@@ -625,6 +646,7 @@ export const CT_MCP_PRINT_TOOLS: CtMcpTool[] = [
       properties: {
         product_id: { type: "string", description: "The artwork (from create_artwork_product)." },
         layers: { type: "array", items: { type: "object" }, description: LAYERS_DOC },
+        customer_photo: ARTWORK_PHOTO_PROP,
       },
       required: ["product_id", "layers"],
     },
@@ -637,8 +659,9 @@ export const CT_MCP_PRINT_TOOLS: CtMcpTool[] = [
       const built = await buildLayers(ctx.db, bundle.product.id, specOf(bundle), await layerPictures(ctx.db, bundle.product.user_id, args.layers), 1);
       await saveLayers(ctx.db, bundle.product.id, frame, built);
       await bumpArtworkRevision(ctx.db, bundle.product.id);
+      const customerPhoto = await saveArtworkPhoto(ctx.db, bundle.product.id, args.customer_photo);
       const next = await loadArtwork(ctx.db, bundle.product.id);
-      return json({ product_id: bundle.product.id, safeZone: next ? await safeReport(next) : [] });
+      return json({ product_id: bundle.product.id, ...(customerPhoto ? { customerPhoto } : {}), safeZone: next ? await safeReport(next) : [] });
     },
   },
   {

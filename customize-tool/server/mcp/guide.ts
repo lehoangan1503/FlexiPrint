@@ -94,7 +94,8 @@ flexiprint_save_files (urls → a folder).
   4. deploy_product {product_id, customer_note: {enabled: true, label: "Type Your Name", placeholder: "Melissa",
      required: true, max_chars: 12}, description_html} — ask the user before deploying an ACTIVE product. The mockups stay.
      The customer must still send a photo ("chỉ cho khách up ảnh, không gen gì" — Trang 2026-11-30): add
-     customer_photo: {enabled: true, label: "Your pet's photo", required: true, max_photos: 1..10 (default 1)} — an upload
+     customer_photo: {enabled: true, label: "Your pet's photo", required: true, max_photos: 1..10 (default 1), exact_count: true = exactly that many photos before Add to cart} — set it already on the ARTWORK
+     (create_artwork_product / set_artwork_layers customer_photo, copied to every product made after) or on a product; an upload
      button on the page (several photos when max_photos > 1, links one per line in the order), the photo kept as it is (no AI, no preview), its link in the order line; the shop's mockups are all the customer sees.
   Back to customizable: put the layers back the same way and deploy again.
   list_artwork_products (an artwork's products, outdated ones) → sync_product_from_artwork updates an outdated one in place (never a new product).

@@ -987,6 +987,8 @@ export interface CtCustomerPhoto {
   required: boolean;
   /** Most photos the customer may upload (1..CT_CUSTOMER_PHOTO_MAX, asked 2026-12-02); their links go in the one order property, one per line. */
   maxPhotos: number;
+  /** true (asked 2026-12-02) = Add to cart only with EXACTLY maxPhotos photos (a 4-pet blanket wants 4). Set on the artwork by MCP customer_photo.exact_count, carried to its products. */
+  exact: boolean;
 }
 
 /** Most photos the customer photo button takes. */

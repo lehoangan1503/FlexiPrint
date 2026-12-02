@@ -289,14 +289,14 @@
       {%- endif -%}
 
       {%- if ct_photo.label != blank and ct_id != blank and api_base != blank -%}
-        <div class="ct-upload" data-ct-upload-box data-upload-url="{{ api_base }}/api/customize-tool/public/uploads/{{ ct_id | url_encode }}" data-label="{{ ct_photo.label | escape }}" data-max="{{ ct_photo.max | default: 1 }}"{% if ct_photo.required %} data-required="true"{% endif %}>
+        <div class="ct-upload" data-ct-upload-box data-upload-url="{{ api_base }}/api/customize-tool/public/uploads/{{ ct_id | url_encode }}" data-label="{{ ct_photo.label | escape }}" data-max="{{ ct_photo.max | default: 1 }}"{% if ct_photo.exact %} data-exact="true"{% endif %}{% if ct_photo.required %} data-required="true"{% endif %}>
           <span class="ct-note__label">
             {{ ct_photo.label | escape }}{% if ct_photo.required %} <span class="ct-note__req" aria-hidden="true">*</span>{% endif %}
           </span>
           <label class="ct-upload__drop">
             <input type="file" accept="image/jpeg,image/png,image/webp" class="ct-upload__file" data-ct-upload-file{% if ct_photo.max > 1 %} multiple{% endif %}>
             <img class="ct-upload__thumb" alt="" hidden data-ct-upload-thumb>
-            <span class="ct-upload__text" data-ct-upload-text>{% if ct_photo.max > 1 %}Upload photos (up to {{ ct_photo.max }}){% else %}Upload a photo{% endif %}</span>
+            <span class="ct-upload__text" data-ct-upload-text>{% if ct_photo.max > 1 and ct_photo.exact %}Upload {{ ct_photo.max }} photos{% elsif ct_photo.max > 1 %}Upload photos (up to {{ ct_photo.max }}){% else %}Upload a photo{% endif %}</span>
           </label>
           <div class="ct-upload__list" hidden data-ct-upload-list></div>
           <input type="hidden" name="properties[{{ ct_photo.label | escape }}]" value="" data-ct-upload-value disabled>

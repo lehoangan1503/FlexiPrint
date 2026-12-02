@@ -74,6 +74,9 @@ async function snapshot(db: Db, artwork: CtProduct, product: CtProduct): Promise
   for (const k of DESIGN_KEYS) (design as Record<string, unknown>)[k] = art[k];
   // The first time, the product starts from the artwork's photos too (phôi, per-option photos) — keyed on layers.
   const start: Partial<CtProductConfig> = first ? { scene: art.scene, mockupsByOption: art.mockupsByOption, zoneMockups: art.zoneMockups, mockupEdit: art.mockupEdit } : {};
+  // The artwork's photo button rule (MCP create_artwork_product customer_photo, 2026-12-02: how many photos, exactly)
+  // goes with the design to every product made from it.
+  if (art.customerPhoto.enabled) start.customerPhoto = art.customerPhoto;
   const copied = JSON.parse(remap(JSON.stringify({ regions, items, design, start }), map)) as {
     regions: CtRegion[];
     items: CtRegionItem[];

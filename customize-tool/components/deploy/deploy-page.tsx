@@ -649,6 +649,9 @@ export function DeployPage({ productId }: { productId: string }) {
                   <CtInput type="number" min={1} max={CT_CUSTOMER_PHOTO_MAX} value={photo.maxPhotos} onChange={(e) => setPhoto({ ...photo, maxPhotos: Math.min(CT_CUSTOMER_PHOTO_MAX, Math.max(1, Math.round(Number(e.target.value) || 1))) })} />
                 </CtField>
                 <div className="flex items-end pb-1">
+                  <CtCheckbox checked={photo.exact} onChange={(exact) => setPhoto({ ...photo, exact, required: exact || photo.required })} label="Phải tải đúng đủ số ảnh này mới Add to cart được" />
+                </div>
+                <div className="flex items-end pb-1">
                   <CtCheckbox checked={photo.required} onChange={(required) => setPhoto({ ...photo, required })} label="Bắt buộc tải ảnh mới Add to cart được" />
                 </div>
               </div>

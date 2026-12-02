@@ -14,7 +14,7 @@ import type { CtCustomerNote, CtCustomerPhoto, CtDeployDraft, CtProduct, CtShopi
 import { CT_CUSTOMER_PHOTO_MAX } from "../types";
 
 export const DEFAULT_CUSTOMER_NOTE: CtCustomerNote = { enabled: false, label: "Note", placeholder: "", required: false, maxChars: 250 };
-export const DEFAULT_CUSTOMER_PHOTO: CtCustomerPhoto = { enabled: false, label: "Your photo", required: true, maxPhotos: 1 };
+export const DEFAULT_CUSTOMER_PHOTO: CtCustomerPhoto = { enabled: false, label: "Your photo", required: true, maxPhotos: 1, exact: false };
 
 const STATUSES: CtShopifyStatus[] = ["ACTIVE", "DRAFT", "ARCHIVED"];
 const COLLECTION = /^gid:\/\/shopify\/Collection\/\d+$/;
@@ -58,7 +58,9 @@ export function normalizeCustomerPhoto(raw: unknown): CtCustomerPhoto {
   // The label names the order line's property: a leading "_" would hide it from the order.
   const label = text(n.label, 60).replace(/^_+/, "").replace(/[[\]]/g, "") || DEFAULT_CUSTOMER_PHOTO.label;
   const max = Math.round(Number(n.maxPhotos) || 1);
-  return { enabled: n.enabled === true, label, required: n.required !== false, maxPhotos: Math.min(CT_CUSTOMER_PHOTO_MAX, Math.max(1, max)) };
+  const exact = n.exact === true;
+  // Exactly N photos implies the photos are required.
+  return { enabled: n.enabled === true, label, required: exact || n.required !== false, maxPhotos: Math.min(CT_CUSTOMER_PHOTO_MAX, Math.max(1, max)), exact };
 }
 
 /** The product's draft while it is newer than its last deploy; null = use the Shopify product / the defaults. */

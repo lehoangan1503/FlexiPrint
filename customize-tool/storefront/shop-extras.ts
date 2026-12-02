@@ -84,6 +84,8 @@ export function initPhoto(root: HTMLElement, form: HTMLFormElement): void {
   if (!box || !file || !value || !url) return;
   const max = Math.max(1, Math.min(10, Math.round(Number(box.dataset.max) || 1)));
   const multi = max > 1 && !!list;
+  /** data-exact: Add to cart only with exactly `max` photos. */
+  const exact = box.dataset.exact === "true";
   const idle = text?.textContent ?? "Upload a photo";
   const errorBox = root.querySelector<HTMLElement>("[data-ct-cart-error]");
   type Item = { url: string | null; el: HTMLElement | null; job: Promise<void> };
@@ -108,7 +110,7 @@ export function initPhoto(root: HTMLElement, form: HTMLFormElement): void {
     box.classList.toggle("is-busy", busy);
     if (multi && list) {
       list.hidden = items.length === 0;
-      if (text) text.textContent = busy ? "Uploading…" : items.length ? `${items.length}/${max} photos · add more` : idle;
+      if (text) text.textContent = busy ? "Uploading…" : items.length ? (items.length >= max ? `${items.length}/${max} photos` : `${items.length}/${max} photos · add more`) : idle;
       file.disabled = items.length >= max;
     }
   };
@@ -178,6 +180,13 @@ export function initPhoto(root: HTMLElement, form: HTMLFormElement): void {
     for (const f of picked.slice(0, Math.max(0, room))) items.push(upload(f));
     sync();
   });
+  /** Why Add to cart must wait (null = it may go). */
+  const missing = (): string | null => {
+    const n = items.filter((x) => x.url).length;
+    if (exact && n !== max) return `Please upload exactly ${max} photos (${n}/${max}): ${box.dataset.label || "Your photos"}`;
+    if (!n && box.dataset.required === "true") return `Please upload: ${box.dataset.label || "Your photo"}`;
+    return null;
+  };
   form.addEventListener(
     "submit",
     (e) => {
@@ -187,14 +196,15 @@ export function initPhoto(root: HTMLElement, form: HTMLFormElement): void {
         e.stopImmediatePropagation();
         const button = (e.submitter as HTMLButtonElement | null) ?? null;
         // Sent again once every photo is up.
-        void Promise.all(jobs).then(() => (value.value || box.dataset.required !== "true" ? form.requestSubmit(button ?? undefined) : undefined));
+        void Promise.all(jobs).then(() => (missing() ? undefined : form.requestSubmit(button ?? undefined)));
         return;
       }
-      if (value.value || box.dataset.required !== "true") return;
+      const lack = missing();
+      if (!lack) return;
       e.preventDefault();
       e.stopImmediatePropagation();
       box.classList.add("is-missing");
-      fail(`Please upload: ${box.dataset.label || "Your photo"}`);
+      fail(lack);
       box.scrollIntoView({ behavior: "smooth", block: "center" });
     },
     true,

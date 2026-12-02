@@ -33,6 +33,7 @@ import type {
   CtStore,
   CtTemplate,
 } from "../../types";
+import { CT_CUSTOMER_PHOTO_MAX } from "../../types";
 import { ctApi } from "../../lib/api-client";
 import { buildTemplate } from "../../lib/template";
 import { normalizeRegion } from "../../lib/design";
@@ -643,6 +644,9 @@ export function DeployPage({ productId }: { productId: string }) {
               <div className="grid gap-3 sm:grid-cols-2">
                 <CtField label="Tên nút (khách thấy, tiếng Anh)">
                   <CtInput value={photo.label} onChange={(e) => setPhoto({ ...photo, label: e.target.value })} placeholder="Your pet's photo" />
+                </CtField>
+                <CtField label={`Số ảnh tối đa khách được tải (1–${CT_CUSTOMER_PHOTO_MAX})`}>
+                  <CtInput type="number" min={1} max={CT_CUSTOMER_PHOTO_MAX} value={photo.maxPhotos} onChange={(e) => setPhoto({ ...photo, maxPhotos: Math.min(CT_CUSTOMER_PHOTO_MAX, Math.max(1, Math.round(Number(e.target.value) || 1))) })} />
                 </CtField>
                 <div className="flex items-end pb-1">
                   <CtCheckbox checked={photo.required} onChange={(required) => setPhoto({ ...photo, required })} label="Bắt buộc tải ảnh mới Add to cart được" />

@@ -985,7 +985,12 @@ export interface CtCustomerPhoto {
   enabled: boolean;
   label: string;
   required: boolean;
+  /** Most photos the customer may upload (1..CT_CUSTOMER_PHOTO_MAX, asked 2026-12-02); their links go in the one order property, one per line. */
+  maxPhotos: number;
 }
+
+/** Most photos the customer photo button takes. */
+export const CT_CUSTOMER_PHOTO_MAX = 10;
 
 /** CtProductConfig.previewBox — the sheet's box (photo px, like CtBaseProductConfig.preview.box) on the photo `url`. */
 export interface CtPreviewBox {

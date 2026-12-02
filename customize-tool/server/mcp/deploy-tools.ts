@@ -213,7 +213,7 @@ const DRAFT_PROPS = {
   customer_photo: {
     type: "object",
     description:
-      "A photo upload button on the Shopify product page (for a PLAIN product: no photo layer in the artwork — nothing is drawn, no AI, no preview): the photo is kept as it is and its link goes in the order line, a designer makes the print by hand. {\"enabled\": true, \"label\": \"Your pet’s photo\" (shown above the button and the order line’s name for it), \"required\": true = Add to cart waits for it}. {\"enabled\": false} = no button. Goes up on the next deploy.",
+      "A photo upload button on the Shopify product page (for a PLAIN product: no photo layer in the artwork — nothing is drawn, no AI, no preview): the photo is kept as it is and its link goes in the order line, a designer makes the print by hand. {\"enabled\": true, \"label\": \"Your pet’s photo\" (shown above the button and the order line’s name for it), \"required\": true = Add to cart waits for it, \"max_photos\": 1..10 (default 1) = how many photos the customer may upload, every link on its own line in that one order property}. {\"enabled\": false} = no button. Goes up on the next deploy.",
   },
 } as const;
 
@@ -238,7 +238,7 @@ async function saveDraft(db: CtServiceClient, product: CtProduct, args: Record<s
   const n = args.customer_note && typeof args.customer_note === "object" ? (args.customer_note as Record<string, unknown>) : null;
   const customerNote = n ? normalizeCustomerNote({ ...cfg.customerNote, ...n, ...(n.max_chars !== undefined ? { maxChars: Number(n.max_chars) } : {}) }) : cfg.customerNote;
   const p = args.customer_photo && typeof args.customer_photo === "object" ? (args.customer_photo as Record<string, unknown>) : null;
-  const customerPhoto = p ? normalizeCustomerPhoto({ ...cfg.customerPhoto, ...p }) : cfg.customerPhoto;
+  const customerPhoto = p ? normalizeCustomerPhoto({ ...cfg.customerPhoto, ...p, ...(p.max_photos !== undefined ? { maxPhotos: p.max_photos } : {}) }) : cfg.customerPhoto;
   const config = { ...cfg, deployDraft: draft ?? old, customerNote, customerPhoto };
   const { data, error } = await db.from(CT_TABLES.products).update({ config }).eq("id", product.id).select("*").single<CtProduct>();
   if (error || !data) throw new Error(error?.message ?? "Could not save the draft");

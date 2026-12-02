@@ -217,6 +217,13 @@
 .ct-upload__thumb[hidden] { display: none; }
 .ct-upload.is-missing .ct-upload__drop { border-color: #b3261e; background: #fff8f7; }
 .ct-upload.is-busy .ct-upload__drop { opacity: .7; cursor: progress; }
+.ct-upload__list { display: flex; flex-wrap: wrap; gap: 8px; }
+.ct-upload__list[hidden] { display: none; }
+.ct-upload__item { position: relative; display: block; width: 64px; height: 64px; }
+.ct-upload__item img { display: block; width: 100%; height: 100%; object-fit: cover; border-radius: 8px; border: 1px solid var(--ct-border-strong); }
+.ct-upload__item.is-busy img { opacity: .5; }
+.ct-upload__del { position: absolute; top: -6px; right: -6px; display: flex; align-items: center; justify-content: center; width: 22px; height: 22px;
+  padding: 0; border: 0; border-radius: 50%; background: #222; color: #fff; font-size: 14px; line-height: 1; cursor: pointer; }
 .ct-qty { display: flex; align-items: center; gap: 14px; }
 .ct-qty__label { font-size: 14px; color: var(--ct-muted); }
 .ct-qty__box { display: inline-flex; align-items: center; height: 44px; border: 1.5px solid var(--ct-border-strong); border-radius: 999px; background: #fff; }

@@ -67,9 +67,11 @@ function updateHeaderBubble(sections: Record<string, string | null> | undefined)
 // ---------------------------------------------------------------------------
 
 /**
- * The customer photo button (asked 2026-11-30, sections/flexi2-product.liquid [data-ct-upload-box]): the photo is sent
+ * The customer photo button (asked 2026-11-30, sections/flexi2-product.liquid [data-ct-upload-box]): each photo is sent
  * as it is to flexi2 (public/uploads, kind photo — no AI, nothing drawn) and its link fills the hidden order property.
- * Add to cart waits while it uploads, and while a required one is empty. Capture phase, before the Customizer's submit.
+ * data-max > 1 (asked 2026-12-02): up to that many photos, each with its own thumbnail and ×, the links one per line in
+ * the same property. Add to cart waits while any uploads, and while a required one is empty. Capture phase, before the
+ * Customizer's submit.
  */
 export function initPhoto(root: HTMLElement, form: HTMLFormElement): void {
   const box = root.querySelector<HTMLElement>("[data-ct-upload-box]");
@@ -77,63 +79,115 @@ export function initPhoto(root: HTMLElement, form: HTMLFormElement): void {
   const value = box?.querySelector<HTMLInputElement>("[data-ct-upload-value]");
   const thumb = box?.querySelector<HTMLImageElement>("[data-ct-upload-thumb]");
   const text = box?.querySelector<HTMLElement>("[data-ct-upload-text]");
+  const list = box?.querySelector<HTMLElement>("[data-ct-upload-list]");
   const url = box?.dataset.uploadUrl;
   if (!box || !file || !value || !url) return;
+  const max = Math.max(1, Math.min(10, Math.round(Number(box.dataset.max) || 1)));
+  const multi = max > 1 && !!list;
+  const idle = text?.textContent ?? "Upload a photo";
   const errorBox = root.querySelector<HTMLElement>("[data-ct-cart-error]");
-  let busy: Promise<void> | null = null;
+  type Item = { url: string | null; el: HTMLElement | null; job: Promise<void> };
+  let items: Item[] = [];
   const fail = (msg: string) => {
     if (!errorBox) return;
     errorBox.textContent = msg;
     errorBox.dataset.ctPhotoError = "1";
     errorBox.hidden = false;
   };
-  file.addEventListener("change", () => {
-    const f = file.files?.[0];
-    if (!f) return;
-    box.classList.remove("is-missing");
-    box.classList.add("is-busy");
+  const clearError = () => {
     if (errorBox?.dataset.ctPhotoError) {
       errorBox.hidden = true;
       delete errorBox.dataset.ctPhotoError;
     }
-    value.value = "";
-    value.disabled = true;
-    if (thumb) {
-      thumb.src = URL.createObjectURL(f);
-      thumb.hidden = false;
+  };
+  const sync = () => {
+    const done = items.filter((x) => x.url).map((x) => x.url as string);
+    value.value = done.join("\n");
+    value.disabled = done.length === 0;
+    const busy = items.some((x) => !x.url);
+    box.classList.toggle("is-busy", busy);
+    if (multi && list) {
+      list.hidden = items.length === 0;
+      if (text) text.textContent = busy ? "Uploading…" : items.length ? `${items.length}/${max} photos · add more` : idle;
+      file.disabled = items.length >= max;
     }
-    if (text) text.textContent = "Uploading…";
+  };
+  const upload = (f: File): Item => {
+    const it: Item = { url: null, el: null, job: Promise.resolve() };
+    const blobUrl = URL.createObjectURL(f);
+    if (multi && list) {
+      const img = document.createElement("img");
+      img.src = blobUrl;
+      img.alt = "";
+      const del = document.createElement("button");
+      del.type = "button";
+      del.className = "ct-upload__del";
+      del.textContent = "×";
+      del.setAttribute("aria-label", "Remove photo");
+      del.addEventListener("click", () => {
+        items = items.filter((x) => x !== it);
+        it.el?.remove();
+        sync();
+      });
+      it.el = document.createElement("span");
+      it.el.className = "ct-upload__item is-busy";
+      it.el.append(img, del);
+      list.append(it.el);
+    } else {
+      if (thumb) {
+        thumb.src = blobUrl;
+        thumb.hidden = false;
+      }
+      if (text) text.textContent = "Uploading…";
+    }
     const body = new FormData();
     body.append("file", f);
     body.append("kind", "photo");
-    busy = (async () => {
+    it.job = (async () => {
       try {
         const res = await fetch(url, { method: "POST", body, mode: "cors" });
         const json = (await res.json().catch(() => null)) as { url?: string; error?: string } | null;
         if (!res.ok || !json?.url) throw new Error(json?.error || "Upload failed — please try again.");
-        value.value = json.url;
-        value.disabled = false;
-        if (text) text.textContent = f.name;
+        if (!items.includes(it)) return;
+        it.url = json.url;
+        it.el?.classList.remove("is-busy");
+        if (!multi && text) text.textContent = f.name;
       } catch (e) {
-        if (thumb) thumb.hidden = true;
-        if (text) text.textContent = "Upload a photo";
-        file.value = "";
+        items = items.filter((x) => x !== it);
+        it.el?.remove();
+        if (!multi) {
+          if (thumb) thumb.hidden = true;
+          if (text) text.textContent = idle;
+        }
         fail(e instanceof Error ? e.message : String(e));
       } finally {
-        box.classList.remove("is-busy");
-        busy = null;
+        sync();
       }
     })();
+    return it;
+  };
+  file.addEventListener("change", () => {
+    const picked = Array.from(file.files ?? []);
+    file.value = "";
+    if (!picked.length) return;
+    box.classList.remove("is-missing");
+    clearError();
+    if (!multi) items = [];
+    const room = multi ? max - items.length : 1;
+    if (picked.length > room) fail(`Up to ${max} photos`);
+    for (const f of picked.slice(0, Math.max(0, room))) items.push(upload(f));
+    sync();
   });
   form.addEventListener(
     "submit",
     (e) => {
-      if (busy) {
+      const jobs = items.filter((x) => !x.url).map((x) => x.job);
+      if (jobs.length) {
         e.preventDefault();
         e.stopImmediatePropagation();
         const button = (e.submitter as HTMLButtonElement | null) ?? null;
-        // Sent again once the photo is up.
-        void busy.then(() => (value.value ? form.requestSubmit(button ?? undefined) : undefined));
+        // Sent again once every photo is up.
+        void Promise.all(jobs).then(() => (value.value || box.dataset.required !== "true" ? form.requestSubmit(button ?? undefined) : undefined));
         return;
       }
       if (value.value || box.dataset.required !== "true") return;
@@ -316,6 +370,9 @@ function esc(s: string): string {
 
 /** A visible property value: uploaded files / links are shown as a short "View" link. */
 function propertyValue(v: string): string {
+  const lines = v.split("\n").filter(Boolean);
+  // Several uploaded photos (the customer photo button, one link per line): "View 1 · View 2 …".
+  if (lines.length > 1 && lines.every((l) => /^https?:\/\//i.test(l))) return lines.map((l, i) => `<a href="${esc(l)}" target="_blank" rel="noopener">View ${i + 1}</a>`).join(" · ");
   return /^https?:\/\//i.test(v) ? `<a href="${esc(v)}" target="_blank" rel="noopener">View</a>` : esc(v);
 }
 

@@ -11,9 +11,10 @@
  */
 
 import type { CtCustomerNote, CtCustomerPhoto, CtDeployDraft, CtProduct, CtShopifyStatus } from "../types";
+import { CT_CUSTOMER_PHOTO_MAX } from "../types";
 
 export const DEFAULT_CUSTOMER_NOTE: CtCustomerNote = { enabled: false, label: "Note", placeholder: "", required: false, maxChars: 250 };
-export const DEFAULT_CUSTOMER_PHOTO: CtCustomerPhoto = { enabled: false, label: "Your photo", required: true };
+export const DEFAULT_CUSTOMER_PHOTO: CtCustomerPhoto = { enabled: false, label: "Your photo", required: true, maxPhotos: 1 };
 
 const STATUSES: CtShopifyStatus[] = ["ACTIVE", "DRAFT", "ARCHIVED"];
 const COLLECTION = /^gid:\/\/shopify\/Collection\/\d+$/;
@@ -56,7 +57,8 @@ export function normalizeCustomerPhoto(raw: unknown): CtCustomerPhoto {
   const n = raw as Partial<CtCustomerPhoto>;
   // The label names the order line's property: a leading "_" would hide it from the order.
   const label = text(n.label, 60).replace(/^_+/, "").replace(/[[\]]/g, "") || DEFAULT_CUSTOMER_PHOTO.label;
-  return { enabled: n.enabled === true, label, required: n.required !== false };
+  const max = Math.round(Number(n.maxPhotos) || 1);
+  return { enabled: n.enabled === true, label, required: n.required !== false, maxPhotos: Math.min(CT_CUSTOMER_PHOTO_MAX, Math.max(1, max)) };
 }
 
 /** The product's draft while it is newer than its last deploy; null = use the Shopify product / the defaults. */

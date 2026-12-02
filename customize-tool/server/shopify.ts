@@ -386,7 +386,7 @@ export async function deployToShopify(st: ShopifyStore, input: ShopifyDeployInpu
         : []),
       // The customer photo button (asked 2026-11-30): uploaded as is, its link goes in the order line.
       ...(input.customerPhoto?.enabled
-        ? [{ namespace: CT_METAFIELD_NS, key: "customer_photo", type: "json", value: JSON.stringify({ label: input.customerPhoto.label, required: input.customerPhoto.required }) }]
+        ? [{ namespace: CT_METAFIELD_NS, key: "customer_photo", type: "json", value: JSON.stringify({ label: input.customerPhoto.label, required: input.customerPhoto.required, max: input.customerPhoto.maxPhotos || 1 }) }]
         : []),
     ],
     collections: picked.filter((c) => !c.smart).map((c) => c.id),

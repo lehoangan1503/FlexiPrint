@@ -336,6 +336,11 @@ export async function updateProduct(s: CtSession, productId: string, body: CtUpd
       ...(body.customerPhoto !== undefined ? { customerPhoto: normalizeCustomerPhoto(body.customerPhoto) } : {}),
     };
   }
+  // Ads pick (asked 2026-12-03): deployed products only, kept in FlexiPrint.
+  if (body.adsPick !== undefined) {
+    if (body.adsPick && !product.shopify) return jsonError(`“${product.name}” chưa deploy — chỉ chọn chạy ads sản phẩm đã lên Shopify`, 400);
+    patch.config = { ...(patch.config ?? normalizeProductConfig(product.config)), adsPick: !!body.adsPick };
+  }
   if (typeof body.name === "string" && body.name.trim()) patch.name = body.name.trim();
   // The SKU box (lib/sku.ts, asked 2026-11-24): typed any way, stored in the standard form; never another product's.
   if (body.sku !== undefined) {

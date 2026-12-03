@@ -147,6 +147,8 @@ export const ctApi = {
   updateProduct: (id: string, body: CtUpdateProductBody) =>
     call<{ product: CtProduct }>(`products/${id}`, json("PATCH", body)).then((r) => r.product),
   deleteProduct: (id: string) => call<void>(`products/${id}`, { method: "DELETE" }),
+  /** Picked for ads or not (CtProductConfig.adsPick; the list's bulk "Chạy ads"). */
+  setAdsPick: (id: string, on: boolean) => call<{ product: CtProduct }>(`products/${id}`, json("PATCH", { adsPick: on })).then((r) => r.product),
   /** Artwork ↔ products (server/artwork-link.ts). */
   artworkStatus: (id: string) =>
     call<{ revision: number; source: (CtArtworkSource & { linkedRevision: number }) | null; products: CtArtworkProductRow[] }>(`products/${id}/artwork`),

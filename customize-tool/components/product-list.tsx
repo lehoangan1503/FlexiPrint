@@ -11,7 +11,7 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import Link from "next/link";
-import { Check, Layers, Loader2, Plus, Rocket, Search, ShoppingBag, Sparkles, Trash2, X } from "lucide-react";
+import { Check, Copy, Layers, Megaphone, Loader2, Plus, Rocket, Search, ShoppingBag, Sparkles, Trash2, X } from "lucide-react";
 import { CT_CONFIG } from "../config";
 import type { CtListPerson, CtProductKind, CtProductListRow, CtProductStatus } from "../types";
 import { ctApi } from "../lib/api-client";
@@ -22,18 +22,20 @@ import { FilterChips, type CtFilterOption } from "./filter-chips";
 import { thumbUrl } from "../lib/thumb-url";
 
 /** The list's filters (asked 2026-11-03); a new one = one more entry here + its test in FILTER_TEST. */
-type ProductFilter = "all" | "deployed" | "not-deployed" | "no-mockup";
+type ProductFilter = "all" | "deployed" | "not-deployed" | "no-mockup" | "ads";
 const FILTERS: Array<CtFilterOption<ProductFilter>> = [
   { value: "all", label: "Tất cả" },
   { value: "deployed", label: "Đã deploy" },
   { value: "not-deployed", label: "Chưa deploy" },
   { value: "no-mockup", label: "Chưa có mockup" },
+  { value: "ads", label: "Chạy ads" },
 ];
 const FILTER_TEST: Record<ProductFilter, (p: CtProductListRow) => boolean> = {
   all: () => true,
   deployed: (p) => !!p.shopify,
   "not-deployed": (p) => !p.shopify,
   "no-mockup": (p) => !p.mockup_url,
+  ads: (p) => p.config?.adsPick === true,
 };
 
 /** Cards per page of the list ("Xem thêm" loads the next page; 2026-11-23: a flat 200 cap hid the rest). */
@@ -88,6 +90,7 @@ export function CustomizeProductList({
   const [page, setPage] = useState<{ total: number; more: boolean; next: number }>({ total: 0, more: false, next: 0 });
   const [loadingMore, setLoadingMore] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [notice, setNotice] = useState<string | null>(null);
   const [search, setSearch] = useState("");
   const [filter, setFilter] = useState<ProductFilter>("all");
   // Only the products of the ticked people (asked 2026-11-20); none ticked = everyone. Since 2026-11-24 the people
@@ -109,6 +112,33 @@ export function CustomizeProductList({
       else next.add(id);
       return next;
     });
+
+  /** The "Chạy ads" group (asked 2026-12-03): picked deployed products, kept in FlexiPrint (config.adsPick). */
+  const setAds = async (on: boolean) => {
+    const rows = on ? pickedRows.filter((p) => p.shopify) : pickedRows;
+    const skipped = pickedRows.length - rows.length;
+    let failed = 0;
+    for (const p of rows) {
+      try {
+        const r = await ctApi.setAdsPick(p.id, on);
+        setProducts((list) => list.map((x) => (x.id === p.id ? { ...x, config: r.config } : x)));
+      } catch {
+        failed++;
+      }
+    }
+    setPicked(new Set());
+    setNotice(skipped || failed ? `${on ? "Đã thêm vào" : "Đã bỏ khỏi"} nhóm Chạy ads ${rows.length - failed} sản phẩm${skipped ? ` · ${skipped} chưa deploy nên bỏ qua` : ""}${failed ? ` · ${failed} lỗi` : ""}.` : null);
+  };
+  /** The group's Shopify links, one per line — pasted into Meta when making the product set. */
+  const copyAdsLinks = async () => {
+    const links = shown.map((p) => p.shopify?.url).filter(Boolean).join("\n");
+    try {
+      await navigator.clipboard.writeText(links);
+      setNotice(`Đã chép ${shown.length} link sản phẩm.`);
+    } catch {
+      setNotice("Trình duyệt không cho chép — thử lại.");
+    }
+  };
 
   const listKind = kind;
   const runBulk = async (kind: "mockup" | "deploy") => {
@@ -369,6 +399,20 @@ export function CustomizeProductList({
             <CtButton size="sm" variant="outline" disabled={!pickedRows.length || !!bulk?.running} onClick={() => void runBulk("mockup")} title={`Prompt riêng của sản phẩm, không có thì prompt của product base — tối đa ${BULK_MOCKUP_MAX} sản phẩm mỗi lần`}>
               <Sparkles className="h-3.5 w-3.5" /> Tạo mockup
             </CtButton>
+            {filter === "ads" ? (
+              <>
+                <CtButton size="sm" variant="outline" disabled={!shown.length} onClick={() => void copyAdsLinks()} title="Chép link Shopify của các sản phẩm đang hiện, mỗi dòng một link">
+                  <Copy className="h-3.5 w-3.5" /> Chép link
+                </CtButton>
+                <CtButton size="sm" variant="outline" disabled={!pickedRows.length} onClick={() => void setAds(false)} title="Bỏ khỏi nhóm Chạy ads (không đụng tới Shopify)">
+                  <Megaphone className="h-3.5 w-3.5" /> Bỏ khỏi ads
+                </CtButton>
+              </>
+            ) : (
+              <CtButton size="sm" variant="outline" disabled={!pickedRows.length} onClick={() => void setAds(true)} title="Đưa sản phẩm đã deploy vào nhóm Chạy ads (xem bằng bộ lọc Chạy ads)">
+                <Megaphone className="h-3.5 w-3.5" /> Thêm vào ads
+              </CtButton>
+            )}
             <CtButton size="sm" variant="primary" disabled={!pickedRows.length || !!bulk?.running} onClick={() => void runBulk("deploy")} title="Sản phẩm đủ thì deploy, thiếu thì bỏ qua và báo thiếu gì">
               <Rocket className="h-3.5 w-3.5" /> Deploy
             </CtButton>
@@ -402,6 +446,14 @@ export function CustomizeProductList({
         </div>
       )}
 
+      {notice && (
+        <div className="mb-4 flex items-center gap-2 rounded-md border bg-card p-3 text-sm">
+          <span className="flex-1">{notice}</span>
+          <button className="rounded p-1 text-muted-foreground hover:bg-accent" onClick={() => setNotice(null)} aria-label="Đóng">
+            <X className="h-4 w-4" />
+          </button>
+        </div>
+      )}
       {error && (
         <div className="mb-4 rounded-md border border-destructive/50 bg-destructive/10 p-3 text-sm text-destructive">
           {error}
@@ -458,6 +510,7 @@ export function CustomizeProductList({
                     <div className="mt-0.5 flex flex-wrap items-center gap-1.5 whitespace-nowrap">
                       <span className={cx("rounded px-1.5 py-0.5 text-xs font-medium", STATUS_CLASS[p.status])}>{STATUS_LABEL[p.status]}</span>
                       {kind !== "artwork" && p.shopify && <span className="rounded bg-sky-500/15 px-1.5 py-0.5 text-xs font-medium text-sky-700 dark:text-sky-300">Đã deploy</span>}
+                      {kind !== "artwork" && p.config?.adsPick && <span className="rounded bg-rose-600 px-1.5 py-0.5 text-xs font-semibold text-white">Ads</span>}
                       {p.artwork_from?.outdated && (
                         <span className="rounded bg-amber-500/20 px-1.5 py-0.5 text-xs font-semibold text-amber-700 dark:text-amber-300" title={`Artwork “${p.artwork_from.name}” đã có bản mới — mở sản phẩm để cập nhật`}>
                           Artwork mới

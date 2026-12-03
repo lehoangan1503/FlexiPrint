@@ -954,6 +954,8 @@ export interface CtProductConfig {
   customerNote: CtCustomerNote;
   /** A photo upload button on the Shopify product page (nothing drawn, the photo's link goes with the order). */
   customerPhoto: CtCustomerPhoto;
+  /** Picked for ads (asked 2026-12-03): the list's "Chạy ads" filter — FlexiPrint only, nothing on Shopify. Deployed products only. */
+  adsPick: boolean;
 }
 
 /** CtProductConfig.deployDraft */
@@ -1220,7 +1222,7 @@ export interface CtMockupEdit {
 }
 
 /** What a published template carries (no design samples). */
-export type CtPublicProductConfig = Omit<CtProductConfig, "samples" | "printGuide" | "artworkRevision" | "artworkLink" | "placement" | "baseFrameId" | "previewBox" | "mockupBlocks" | "mockupBaseRefs" | "mockupVary" | "mockupOrder" | "mockupOff" | "deployDraft" | "customerNote" | "customerPhoto">;
+export type CtPublicProductConfig = Omit<CtProductConfig, "samples" | "printGuide" | "artworkRevision" | "artworkLink" | "placement" | "baseFrameId" | "previewBox" | "mockupBlocks" | "mockupBaseRefs" | "mockupVary" | "mockupOrder" | "mockupOff" | "deployDraft" | "customerNote" | "customerPhoto" | "adsPick">;
 
 /**
  * What a ct_products row is (migration 031, asked 2026-11-07 — Teeinblue's Artwork / Campaign):
@@ -2313,6 +2315,8 @@ export interface CtUpdateProductBody {
   customerNote?: CtCustomerNote;
   /** CtProductConfig.customerPhoto */
   customerPhoto?: CtCustomerPhoto;
+  /** CtProductConfig.adsPick — refused (400) on a product not deployed. */
+  adsPick?: boolean;
 }
 
 /** POST products/:id/multi-photo */

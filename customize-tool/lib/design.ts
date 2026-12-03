@@ -330,6 +330,7 @@ export function defaultProductConfig(): CtProductConfig {
     deployDraft: null,
     customerNote: { ...DEFAULT_CUSTOMER_NOTE },
     customerPhoto: { ...DEFAULT_CUSTOMER_PHOTO },
+    adsPick: false,
   };
 }
 
@@ -426,6 +427,7 @@ export function normalizeProductConfig(raw: Partial<CtProductConfig> | null | un
     deployDraft: normalizeDeployDraft(raw?.deployDraft),
     customerNote: normalizeCustomerNote(raw?.customerNote),
     customerPhoto: normalizeCustomerPhoto(raw?.customerPhoto),
+    adsPick: raw?.adsPick === true,
   };
 }
 

@@ -52,7 +52,7 @@ export const CT_MCP_CRUD_TOOLS: CtMcpTool[] = [
   {
     name: "update_product",
     description:
-      "Change a product or an artwork in place: name, sku (a product's SKU — its own field, never part of the name or the Shopify title: n0x-POD-yyy, typed any way it is brought to the standard form; refused when another product has it; an empty string removes it), status (draft | ready | archived — FlexiPrint's own, not Shopify's), base_product_id (move a product to another base: variants, price, khuôn, phôi follow), mockup_order (asset ids, picture 1 first = the Shopify order), mockup_off (asset ids not sent to Shopify), main_asset_id (the default version = the editor's \"Đặt làm chính\"), thumbnail_url (the list picture), notes (the editor's own note, not on Shopify) and samples (the design's default picks — the editor's \"Đặt làm mẫu mặc định\": {regionId: selection} — only the regions given change, null drops one; the answer shows them all). Give only what changes. The Shopify product changes on the next deploy_product.",
+      "Change a product or an artwork in place: name, sku (a product's SKU — its own field, never part of the name or the Shopify title: n0x-POD-yyy, typed any way it is brought to the standard form; refused when another product has it; an empty string removes it), status (draft | ready | archived — FlexiPrint's own, not Shopify's), base_product_id (move a product to another base: variants, price, khuôn, phôi follow), mockup_order (asset ids, picture 1 first = the Shopify order), mockup_off (asset ids not sent to Shopify), main_asset_id (the default version = the editor's \"Đặt làm chính\"), thumbnail_url (the list picture), notes (the editor's own note, not on Shopify) ads_pick (true = put the product in the list's \"Chạy ads\" group, the user's hand-picked products for ads; deployed products only; false = take it out; FlexiPrint only, nothing changes on Shopify) and samples (the design's default picks — the editor's \"Đặt làm mẫu mặc định\": {regionId: selection} — only the regions given change, null drops one; the answer shows them all). Give only what changes. The Shopify product changes on the next deploy_product.",
     inputSchema: {
       type: "object",
       properties: {
@@ -68,6 +68,7 @@ export const CT_MCP_CRUD_TOOLS: CtMcpTool[] = [
         thumbnail_url: { type: "string", description: "The list picture (https; \"\" = none)." },
         notes: { type: "string", description: "The editor's note." },
         samples: { type: "object", description: "Default picks {regionId: selection} (list_product_options)." },
+        ads_pick: { type: "boolean", description: "A deployed product: in (true) / out of (false) the \"Chạy ads\" group." },
       },
       required: ["product_id"],
     },
@@ -90,6 +91,7 @@ export const CT_MCP_CRUD_TOOLS: CtMcpTool[] = [
         body.thumbnail_url = u || null;
       }
       if (typeof args.notes === "string") body.notes = args.notes.slice(0, 5000);
+      if (typeof args.ads_pick === "boolean") body.adsPick = args.ads_pick;
       if (args.samples && typeof args.samples === "object" && !Array.isArray(args.samples)) {
         const merged: Record<string, unknown> = { ...normalizeProductConfig(cur.config).samples };
         for (const [k, v] of Object.entries(args.samples as Record<string, unknown>)) {
@@ -98,10 +100,10 @@ export const CT_MCP_CRUD_TOOLS: CtMcpTool[] = [
         }
         body.samples = merged as NonNullable<typeof body.samples>;
       }
-      if (!Object.keys(body).length) throw new Error("Nothing to change — give name, sku, status, base_product_id, mockup_order, mockup_off, main_asset_id, thumbnail_url, notes or samples");
+      if (!Object.keys(body).length) throw new Error("Nothing to change — give name, sku, status, base_product_id, mockup_order, mockup_off, main_asset_id, thumbnail_url, notes, ads_pick or samples");
       const out = await answer(await updateProduct(s, id, body));
       const p = out.product as CtProduct | undefined;
-      return json({ product_id: id, changed: Object.keys(body), name: p?.name, sku: p?.sku ?? null, status: p?.status, base_product_id: p?.base_product_id, main_asset_id: p?.main_asset_id ?? null, ...(body.samples ? { samples: p ? normalizeProductConfig(p.config).samples : undefined } : {}) });
+      return json({ product_id: id, changed: Object.keys(body), name: p?.name, sku: p?.sku ?? null, status: p?.status, base_product_id: p?.base_product_id, main_asset_id: p?.main_asset_id ?? null, ...(body.adsPick !== undefined ? { ads_pick: p ? normalizeProductConfig(p.config).adsPick : undefined } : {}), ...(body.samples ? { samples: p ? normalizeProductConfig(p.config).samples : undefined } : {}) });
     },
   },
   {

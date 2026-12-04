@@ -1281,6 +1281,9 @@ export interface CtProductListRow extends CtProduct {
   artwork_from?: { id: string; name: string; outdated: boolean } | null;
   /** Products made from this artwork. */
   artwork_users?: number;
+  /** Hearts (migration 044, asked 2026-12-04): how many users hearted it, and whether the caller did. */
+  hearts?: number;
+  hearted?: boolean;
 }
 
 export interface CtGeneration {

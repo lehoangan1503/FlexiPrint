@@ -102,7 +102,7 @@ export async function listProducts(
   search: string,
   kind: CtProductKind | null = null,
   store: string | null = null,
-  page: { offset?: number; limit?: number; owners?: "saved" | string[] } = {},
+  page: { offset?: number; limit?: number; owners?: "saved" | string[]; hearted?: boolean } = {},
 ): Promise<NextResponse> {
   // Paged (found 2026-11-23: a flat 200 cap hid every older product, with no way to reach them).
   const offset = Math.max(0, Math.floor(page.offset ?? 0) || 0);
@@ -127,7 +127,8 @@ export async function listProducts(
   }
   let q = s.supabase
     .from(CT_TABLES.products)
-    .select("*, main_asset:ct_assets!ct_products_main_asset_fk(url,width,height), base_product:ct_base_products(id,name)", { count: "exact" })
+    // "Đã thả tim" (migration 044): only the caller's hearted ones — joined in the DB so paging and the count hold.
+    .select(`*, main_asset:ct_assets!ct_products_main_asset_fk(url,width,height), base_product:ct_base_products(id,name)${page.hearted ? ", ct_product_hearts!inner(user_id)" : ""}`, { count: "exact" })
     // Newest made first — not the last one edited (asked 2026-10-29: opening a product must not move it up).
     .order("created_at", { ascending: false })
     .order("id", { ascending: false })
@@ -136,6 +137,7 @@ export async function listProducts(
   if (kind) q = q.eq("kind", kind);
   if (storeId) q = q.eq("store_id", storeId);
   if (activeOwners.length) q = q.in("user_id", activeOwners);
+  if (page.hearted) q = q.eq("ct_product_hearts.user_id", s.user.id);
   const { data, error, count } = await q.returns<Omit<CtProductListRow, "mockup_url">[]>();
   if (error) return jsonError(error.message, 500);
   const total = count ?? offset + (data?.length ?? 0);
@@ -209,9 +211,24 @@ export async function listProducts(
     const { data: profiles } = await s.supabase.from("user_profiles").select("user_id,nickname,email").in("user_id", ownerIds).returns<Array<{ user_id: string; nickname: string | null; email: string | null }>>();
     for (const p of profiles ?? []) owners.set(p.user_id, p.nickname || p.email || "");
   }
+  // Hearts of this page (migration 044): the count and whether the caller gave one.
+  const hearts = new Map<string, number>();
+  const myHearts = new Set<string>();
+  if (ids.length) {
+    const rows = await inChunks(ids, (chunk) => s.supabase.from(CT_TABLES.productHearts).select("product_id, user_id").in("product_id", chunk).returns<Array<{ product_id: string; user_id: string }>>()).catch(
+      (): Array<{ product_id: string; user_id: string }> => [],
+    );
+    for (const r of rows) {
+      hearts.set(r.product_id, (hearts.get(r.product_id) ?? 0) + 1);
+      if (r.user_id === s.user.id) myHearts.add(r.product_id);
+    }
+  }
   const products: CtProductListRow[] = (data ?? [])
     .filter((p) => !hidden.has(p.id))
-    .map((p) => {
+    .map((row) => {
+      // The "Đã thả tim" join's column is not part of the row.
+      const { ct_product_hearts: _joined, ...p } = row as typeof row & { ct_product_hearts?: unknown };
+      void _joined;
       const l = links.get(p.id);
       const src = l ? sourceById.get(l.artworkId) : undefined;
       return {
@@ -221,9 +238,26 @@ export async function listProducts(
         artwork_from: l ? { id: l.artworkId, name: src?.name ?? "(artwork đã xoá)", outdated: !!src && normalizeProductConfig(src.config).artworkRevision > l.revision } : null,
         artwork_users: users.get(p.id) ?? 0,
         owner_name: owners.get(p.user_id) || null,
+        hearts: hearts.get(p.id) ?? 0,
+        hearted: myHearts.has(p.id),
       };
     });
   return NextResponse.json({ products, total, more, next: offset + (data?.length ?? 0), ...(page.owners ? { people, owners: activeOwners } : {}) });
+}
+
+/**
+ * Heart / un-heart a product (migration 044, asked 2026-12-04): any signed-in user, on any product they can see — not
+ * only their own. Answers the product's heart count and the caller's state. Web PUT products/:id/heart, MCP heart_product.
+ */
+export async function setProductHeart(s: CtSession, productId: string, on: boolean): Promise<NextResponse> {
+  const { data: product } = await s.supabase.from(CT_TABLES.products).select("id, name").eq("id", productId).maybeSingle<{ id: string; name: string }>();
+  if (!product) return jsonError("Không tìm thấy sản phẩm", 404);
+  const { error } = on
+    ? await s.supabase.from(CT_TABLES.productHearts).upsert({ product_id: productId, user_id: s.user.id }, { onConflict: "product_id,user_id", ignoreDuplicates: true })
+    : await s.supabase.from(CT_TABLES.productHearts).delete().eq("product_id", productId).eq("user_id", s.user.id);
+  if (error) return jsonError(error.message, 500);
+  const { count } = await s.supabase.from(CT_TABLES.productHearts).select("product_id", { count: "exact", head: true }).eq("product_id", productId);
+  return NextResponse.json({ productId, name: product.name, hearted: on, hearts: count ?? 0 });
 }
 
 /** The people the user ticked in the list's "Người đăng" filter (migration 038); [] = everyone. */

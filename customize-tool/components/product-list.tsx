@@ -11,7 +11,7 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import Link from "next/link";
-import { Check, Copy, Layers, Megaphone, Loader2, Plus, Rocket, Search, ShoppingBag, Sparkles, Trash2, X } from "lucide-react";
+import { Check, Copy, Heart, Layers, Megaphone, Loader2, Plus, Rocket, Search, ShoppingBag, Sparkles, Trash2, X } from "lucide-react";
 import { CT_CONFIG } from "../config";
 import type { CtListPerson, CtProductKind, CtProductListRow, CtProductStatus } from "../types";
 import { ctApi } from "../lib/api-client";
@@ -22,13 +22,14 @@ import { FilterChips, type CtFilterOption } from "./filter-chips";
 import { thumbUrl } from "../lib/thumb-url";
 
 /** The list's filters (asked 2026-11-03); a new one = one more entry here + its test in FILTER_TEST. */
-type ProductFilter = "all" | "deployed" | "not-deployed" | "no-mockup" | "ads";
+type ProductFilter = "all" | "deployed" | "not-deployed" | "no-mockup" | "ads" | "hearted";
 const FILTERS: Array<CtFilterOption<ProductFilter>> = [
   { value: "all", label: "Tất cả" },
   { value: "deployed", label: "Đã deploy" },
   { value: "not-deployed", label: "Chưa deploy" },
   { value: "no-mockup", label: "Chưa có mockup" },
   { value: "ads", label: "Chạy ads" },
+  { value: "hearted", label: "Đã thả tim", title: "Sản phẩm bạn đã thả tim" },
 ];
 const FILTER_TEST: Record<ProductFilter, (p: CtProductListRow) => boolean> = {
   all: () => true,
@@ -36,6 +37,7 @@ const FILTER_TEST: Record<ProductFilter, (p: CtProductListRow) => boolean> = {
   "not-deployed": (p) => !p.shopify,
   "no-mockup": (p) => !p.mockup_url,
   ads: (p) => p.config?.adsPick === true,
+  hearted: (p) => p.hearted === true,
 };
 
 /** Cards per page of the list ("Xem thêm" loads the next page; 2026-11-23: a flat 200 cap hid the rest). */
@@ -93,6 +95,8 @@ export function CustomizeProductList({
   const [notice, setNotice] = useState<string | null>(null);
   const [search, setSearch] = useState("");
   const [filter, setFilter] = useState<ProductFilter>("all");
+  /** "Đã thả tim" is filtered by the server (the caller's hearts across every page, not only the loaded ones). */
+  const hearted = filter === "hearted";
   // Only the products of the ticked people (asked 2026-11-20); none ticked = everyone. Since 2026-11-24 the people
   // come from the whole list in the DB and the ticks are kept in the DB (migration 038) — they were taken from the 100
   // loaded, so the filter vanished whenever those 100 were one person's, and ticks lived in one browser only.
@@ -252,7 +256,7 @@ export function CustomizeProductList({
     setLoading(true);
     try {
       const want = !q && restore.current ? Math.max(PAGE_SIZE, restore.current.n) : PAGE_SIZE;
-      const r = await ctApi.listProductsPage(q, kind, 0, want, "saved");
+      const r = await ctApi.listProductsPage(q, kind, 0, want, "saved", hearted);
       if (seq !== reqSeq.current) return;
       setProducts(r.products);
       setPage({ total: r.total, more: r.more, next: r.next });
@@ -264,7 +268,7 @@ export function CustomizeProductList({
     } finally {
       if (seq === reqSeq.current) setLoading(false);
     }
-  }, [kind]);
+  }, [kind, hearted]);
 
   /** Ticks / unticks people in "Người đăng": kept in the DB, then the list again from the server with the filter. */
   const saveOwners = async (next: string[]) => {
@@ -300,7 +304,7 @@ export function CustomizeProductList({
   const loadMore = async () => {
     setLoadingMore(true);
     try {
-      const r = await ctApi.listProductsPage(search.trim(), kind, page.next, PAGE_SIZE, "saved");
+      const r = await ctApi.listProductsPage(search.trim(), kind, page.next, PAGE_SIZE, "saved", hearted);
       setProducts((cur) => {
         const seen = new Set(cur.map((x) => x.id));
         return [...cur, ...r.products.filter((x) => !seen.has(x.id))];
@@ -311,6 +315,20 @@ export function CustomizeProductList({
       setError(e instanceof Error ? e.message : "Không tải thêm được");
     } finally {
       setLoadingMore(false);
+    }
+  };
+
+  /** Heart / un-heart (migration 044): every user may heart any product; the count is everyone's hearts. */
+  const toggleHeart = async (p: CtProductListRow) => {
+    const on = !p.hearted;
+    const set = (hearted: boolean, hearts: number) => setProducts((list) => list.map((x) => (x.id === p.id ? { ...x, hearted, hearts } : x)));
+    set(on, Math.max(0, (p.hearts ?? 0) + (on ? 1 : -1)));
+    try {
+      const r = await ctApi.setHeart(p.id, on);
+      set(r.hearted, r.hearts);
+    } catch (e) {
+      set(!on, p.hearts ?? 0);
+      setError(e instanceof Error ? e.message : "Không thả tim được");
     }
   };
 
@@ -524,6 +542,16 @@ export function CustomizeProductList({
                       <span className="text-xs text-muted-foreground">{new Date(p.created_at).toLocaleDateString("vi-VN")}</span>
                     </div>
                   </div>
+                  <button
+                    className={cx("flex items-center gap-0.5 rounded p-1 text-xs hover:bg-accent pointer-coarse:p-2.5", p.hearted ? "text-rose-600" : "text-muted-foreground hover:text-foreground")}
+                    onClick={() => void toggleHeart(p)}
+                    title={p.hearted ? "Bỏ tim" : "Thả tim"}
+                    aria-label={p.hearted ? `Bỏ tim ${p.name}` : `Thả tim ${p.name}`}
+                    aria-pressed={!!p.hearted}
+                  >
+                    <Heart className={cx("h-4 w-4", p.hearted && "fill-current")} />
+                    {!!p.hearts && <span className="font-medium">{p.hearts}</span>}
+                  </button>
                   {kind === "artwork" && (
                     <button className="rounded p-1 text-muted-foreground hover:bg-accent hover:text-foreground pointer-coarse:p-2.5" onClick={() => setFromArtwork({ id: p.id, name: p.name })} title="Tạo sản phẩm từ artwork này (chọn product base)" aria-label="Tạo sản phẩm từ artwork này">
                       <ShoppingBag className="h-4 w-4" />

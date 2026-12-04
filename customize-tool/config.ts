@@ -69,6 +69,7 @@ export const CT_TABLES = {
   stores: "ct_stores",
   userStores: "ct_user_stores",
   userPrefs: "ct_user_prefs",
+  productHearts: "ct_product_hearts",
   settings: "ct_settings",
   secrets: "ct_secrets",
   printTemplates: "ct_print_templates",

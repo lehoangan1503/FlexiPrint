@@ -12,7 +12,7 @@ import type { CtPriceTable, CtProduct, CtShopifyStatus } from "../../types";
 import { str } from "../ai/llm";
 import { normalizeProductConfig } from "../../lib/design";
 import { serviceSession } from "../char/product";
-import { deleteAsset, deleteProduct, ownedProduct, updateProduct } from "../handlers";
+import { deleteAsset, deleteProduct, listProducts, ownedProduct, setProductHeart, updateProduct } from "../handlers";
 import { deleteBaseProduct } from "../base-products";
 import { deletePriceTable, listPriceTables } from "../price-tables";
 import { deleteShopifyProduct, setShopifyStatus, shopifyConfigured } from "../shopify";
@@ -220,6 +220,33 @@ export const CT_MCP_CRUD_TOOLS: CtMcpTool[] = [
       if (ctx.caller === "user" && !ctx.admin && row.user_id !== ctx.userId) throw new Error("Only the base's maker or an admin may delete it");
       await answer(await deleteBaseProduct(s, id));
       return json({ deleted: id, name: row.name });
+    },
+  },
+  {
+    name: "heart_product",
+    description: "Heart (on true, default) or un-heart (on false) a product or an artwork for the user — the list's ♥ button. Any user may heart any product, not only their own; the answer gives the product's heart count. Only when the user asks.",
+    inputSchema: { type: "object", properties: { ...OPT_TASK_ARG, product_id: { type: "string", description: "The product / artwork." }, on: { type: "boolean", description: "true = heart (default), false = take the heart back." } }, required: ["product_id"] },
+    callers: ["agent", "user"],
+    run: async (ctx, args) => {
+      const s = await session(ctx, args);
+      return json(await answer(await setProductHeart(s, idOf(args, "product_id"), args.on !== false)));
+    },
+  },
+  {
+    name: "list_hearted_products",
+    description: "The products (or artworks, kind \"artwork\") the user hearted — the list's \"Đã thả tim\" filter, every store unless store is given: id, name, heart count, deployed or not.",
+    inputSchema: {
+      type: "object",
+      properties: { ...OPT_TASK_ARG, kind: { type: "string", description: "product (default) or artwork." }, q: { type: "string", description: "Part of the name." }, store: { type: "string", description: "A store id; default every store." } },
+      required: [],
+    },
+    callers: ["agent", "user"],
+    run: async (ctx, args) => {
+      const s = await session(ctx, args);
+      const kind = args.kind === "artwork" ? "artwork" : "product";
+      const out = await answer(await listProducts(s, str(args.q).trim(), kind, str(args.store).trim() || "all", { limit: 500, hearted: true }));
+      const rows = (out.products as Array<{ id: string; name: string; hearts?: number; shopify?: { url?: string } | null }>) ?? [];
+      return json({ total: out.total, products: rows.map((p) => ({ product_id: p.id, name: p.name, hearts: p.hearts ?? 0, shopify: p.shopify?.url ?? null })) });
     },
   },
   {

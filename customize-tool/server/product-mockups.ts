@@ -1068,6 +1068,10 @@ async function drawMockupNow(db: NonNullable<ReturnType<typeof ctServiceClient>>
         const out = await drawImage(CT_IMAGE_MODEL, row.prompt, row.refs.slice(0, 1 + CT_MOCKUP_BLOCK_REFS_MAX), row.aspect || MOCKUP_ASPECT, "crop");
         const jpeg = await squared(await sharp(out.data).flatten({ background: "#ffffff" }).png().toBuffer());
         const asset = await mockupToProduct(s, productId, jpeg, `mockup_${row.description.split(/\s+/).slice(0, 4).join("_")}`);
+        // The photo takes its job's time (asked 2026-12-04: "sắp xếp đúng theo số thứ tự của prompt"): the rows are
+        // inserted one after another in prompt order, and every list of mockups (tab Mockups, Deploy, Shopify) sorts
+        // by created_at — with the finish time the first photo drawn came first, whatever its prompt.
+        await db.from(CT_TABLES.assets).update({ created_at: row.created_at }).eq("id", asset.id);
         const m = await sharp(jpeg).metadata();
         await db.from(CT_TABLES.packImages).update({ status: "done", url: asset.url, mime: "image/jpeg", width: m.width ?? null, height: m.height ?? null, error: "" }).eq("id", row.id);
         return;

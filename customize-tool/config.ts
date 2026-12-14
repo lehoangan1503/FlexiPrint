@@ -73,6 +73,9 @@ export const CT_TABLES = {
   settings: "ct_settings",
   secrets: "ct_secrets",
   printTemplates: "ct_print_templates",
+  studios: "ct_studios",
+  studioShots: "ct_studio_shots",
+  baseStudios: "ct_base_studios",
 } as const;
 
 /** Fonts offered for text regions (Google Fonts families). */

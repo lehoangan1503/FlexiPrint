@@ -38,6 +38,8 @@
  *   GET    shopify/collections?store= · POST {title}  → collections (deploy page badges; the starred one = breadcrumb)
  *   GET    price-tables · POST CtPriceTableBody · PATCH :id · DELETE :id   bảng giá (server/price-tables.ts)
  *   GET    base-products · POST CtBaseProductBody · GET/PATCH/DELETE :id   product base (server/base-products.ts)
+ *   GET|POST studios · GET|PATCH|DELETE studios/:id · POST studios/:id/shots · PATCH|DELETE studios/:id/shots/:shot
+ *   PUT    base-products/:id/studios     { studio_ids } — Studio 3D (server/studios.ts, migration 045)
  *   GET    base-import/catalog?provider=&q=&page= · POST base-import/import · GET/POST base-import/teeinblue
  *   POST   base-import/refresh { baseId }
  *                                         import a product base from Printbelle / Merchize (server/base-import.ts)
@@ -174,6 +176,7 @@ import { dispatchChar } from "./char/router";
 import * as packImages from "./pack-images";
 import * as prices from "./price-tables";
 import * as bases from "./base-products";
+import * as studios from "./studios";
 import { getBaseStoreState, republishBase } from "./base-republish";
 import { autoBaseScenes, autoBaseScenesState, cronBaseScenes, makeBaseScene } from "./base-scenes";
 import { makeBaseAssembly } from "./base-assembly";
@@ -330,6 +333,19 @@ async function route(req: NextRequest, path: string[]): Promise<NextResponse> {
   }
 
   if (head === "presets" && !id && method === "GET") return lib.listPresets(session, req.nextUrl.searchParams.get("kind"));
+
+  // Studio 3D (server/studios.ts).
+  if (head === "studios" && !id && method === "GET") return studios.listStudios(session, req.nextUrl.searchParams.get("base"));
+  if (head === "studios" && !id && method === "POST") return studios.createStudio(session, await readJson<unknown>(req));
+  if (head === "studios" && id && UUID.test(id)) {
+    if (!sub && method === "GET") return studios.getStudio(session, id);
+    if (!sub && method === "PATCH") return studios.updateStudio(session, id, await readJson<unknown>(req));
+    if (!sub && method === "DELETE") return studios.deleteStudio(session, id);
+    if (sub === "shots" && !path[3] && method === "POST") return studios.createShot(session, id, await readJson<unknown>(req));
+    if (sub === "shots" && path[3] && UUID.test(path[3]) && !path[4] && method === "PATCH") return studios.updateShot(session, id, path[3], await readJson<unknown>(req));
+    if (sub === "shots" && path[3] && UUID.test(path[3]) && !path[4] && method === "DELETE") return studios.deleteShot(session, id, path[3]);
+  }
+  if (head === "base-products" && id && UUID.test(id) && sub === "studios" && !path[3] && method === "PUT") return studios.setBaseStudios(session, id, await readJson<unknown>(req));
 
   if (head === "base-products" && !sub) {
     if (!id && method === "GET") return bases.listBaseProducts(session);

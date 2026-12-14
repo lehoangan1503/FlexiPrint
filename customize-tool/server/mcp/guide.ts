@@ -114,6 +114,16 @@ flexiprint_save_files (urls → a folder).
   (from the piece's REAL size, only when none fits), add_template_blank / set_template_blank (a phôi photo of a khuôn:
   which is first, where the sheet sits), delete_print_template (one made by mistake; refused while used).
 
+## Studio 3D (since 2026-12-14, being built)
+- A STUDIO is a Blender scene (kind room, or prop = only a bed / sofa / rack) shared by everyone; a product base uses
+  one or more (set_base_studios — the whole list, in order). A SHOT is a saved camera on a studio (save_studio_shot:
+  position + target in Blender metres, Z up, lens mm, aspect width/height, seed = how the blanket falls). Its Blender
+  template is rendered ONCE (status new → pending → rendering → ready), then every design is laid on it and ChatGPT
+  redoes the light. Changing a shot's camera or seed sets it back to new.
+- Tools: list_studios {base_product_id?}, get_studio, create_studio, update_studio, delete_studio (ask first),
+  save_studio_shot, update_studio_shot, delete_studio_shot (ask first), set_base_studios. Rendering, laying designs,
+  relight and camera moves for video come next (not yet).
+
 ## Every editor button has a tool (asked 2026-11-24)
 What the web page does, a tool does — through the same handler, so the same owner rules hold.
 - Products: clone_product (Nhân bản — a copy without mockups, SKU or Shopify link), update_product also main_asset_id

@@ -26,6 +26,7 @@ import { CT_MCP_MOCKUP_TOOLS, mockupTaskView, submitMockupResult } from "./mocku
 import { CT_MCP_LIBRARY_TOOLS } from "./library-tools";
 import { CT_MCP_CHAR_EDIT_TOOLS } from "./char-edit-tools";
 import { CT_MCP_PACK_TOOLS } from "./pack-tools";
+import { CT_MCP_STUDIO_TOOLS } from "./studio-tools";
 import { CT_MCP_BASE_PREVIEW_TOOLS, basePreviewTaskView, submitBasePreviewResult } from "./base-preview-tools";
 import { TASK_ARG, json, liveStatus, loadTask, openQuestion, openTask, patchTask } from "./task-common";
 
@@ -400,4 +401,4 @@ const taskTools: CtMcpTool[] = [
   },
 ];
 
-export const CT_MCP_TOOLS: CtMcpTool[] = [...categoryTools, ...taskTools, ...CT_MCP_CHAR_TOOLS, ...CT_MCP_PRINT_TOOLS, ...CT_MCP_DEPLOY_TOOLS, ...CT_MCP_CRUD_TOOLS, ...CT_MCP_PRODUCT_TOOLS, ...CT_MCP_BASE_TOOLS, ...CT_MCP_MOCKUP_TOOLS, ...CT_MCP_BASE_PREVIEW_TOOLS, ...CT_MCP_LIBRARY_TOOLS, ...CT_MCP_CHAR_EDIT_TOOLS, ...CT_MCP_PACK_TOOLS];
+export const CT_MCP_TOOLS: CtMcpTool[] = [...categoryTools, ...taskTools, ...CT_MCP_CHAR_TOOLS, ...CT_MCP_PRINT_TOOLS, ...CT_MCP_DEPLOY_TOOLS, ...CT_MCP_CRUD_TOOLS, ...CT_MCP_PRODUCT_TOOLS, ...CT_MCP_BASE_TOOLS, ...CT_MCP_MOCKUP_TOOLS, ...CT_MCP_BASE_PREVIEW_TOOLS, ...CT_MCP_LIBRARY_TOOLS, ...CT_MCP_CHAR_EDIT_TOOLS, ...CT_MCP_PACK_TOOLS, ...CT_MCP_STUDIO_TOOLS];

@@ -135,6 +135,7 @@ function StudioPanel({ studioId }: { studioId: string }) {
   const [shotName, setShotName] = useState("");
   const [saving, setSaving] = useState(false);
   const [building, setBuilding] = useState(false);
+  const [loaded, setLoaded] = useState(false);
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const boxRef = useRef<HTMLDivElement>(null);
   const viewerRef = useRef<StudioViewer | null>(null);
@@ -170,7 +171,10 @@ function StudioPanel({ studioId }: { studioId: string }) {
       const bl = detail?.studio.config.blanket;
       const target: [number, number, number] = bl ? bl.center : [0, 0, 0.6];
       viewer.setCamera({ lens, aspect, target, position: [target[0] + 1.35, target[1] + 3.2, target[2] + 1.0] });
-      await viewer.load(glb).catch((e: Error) => setError(`Không mở được cảnh 3D: ${e.message}`));
+      await viewer.load(glb).then(
+        () => alive && setLoaded(true),
+        (e: Error) => setError(`Không mở được cảnh 3D: ${e.message}`),
+      );
     });
     const onResize = () => boxRef.current && viewerRef.current?.resize(boxRef.current.clientWidth, Math.min(640, window.innerHeight * 0.7));
     window.addEventListener("resize", onResize);
@@ -223,8 +227,13 @@ function StudioPanel({ studioId }: { studioId: string }) {
         </div>
       ) : (
         <>
-          <div ref={boxRef} className="flex w-full justify-center rounded-md bg-neutral-200 dark:bg-neutral-800">
-            <canvas ref={canvasRef} className="touch-none" aria-label="Cảnh 3D: kéo để xoay, chuột phải để dời, lăn để phóng" />
+          <div ref={boxRef} className="relative flex w-full justify-center rounded-md bg-neutral-200 dark:bg-neutral-800">
+            {!loaded && (
+              <div className="absolute inset-0 z-10 flex items-center justify-center gap-2 text-sm text-neutral-700 dark:text-neutral-200" data-studio-loading>
+                <Loader2 className="h-4 w-4 animate-spin" /> Đang tải cảnh 3D (~9 MB)…
+              </div>
+            )}
+            <canvas ref={canvasRef} data-studio-ready={loaded ? "1" : undefined} className="touch-none" aria-label="Cảnh 3D: kéo để xoay, chuột phải để dời, lăn để phóng" />
           </div>
           <p className="text-xs text-muted-foreground">Chuột trái kéo = xoay quanh · chuột phải kéo = dời · lăn chuột = tới gần / lùi xa. Khung đúng tỉ lệ ảnh sẽ dựng.</p>
           <div className="flex flex-wrap items-center gap-2">
@@ -235,7 +244,7 @@ function StudioPanel({ studioId }: { studioId: string }) {
               <span className="w-10 tabular-nums">{lens} mm</span>
             </label>
             <CtInput value={shotName} onChange={(e) => setShotName(e.target.value)} placeholder="Tên góc (vd. Cận chăn trên giường)" className="w-60" />
-            <CtButton size="sm" variant="primary" disabled={saving} onClick={() => void saveShot()}>
+            <CtButton size="sm" variant="primary" disabled={saving || !loaded} onClick={() => void saveShot()}>
               {saving ? <Loader2 className="mr-1 h-3.5 w-3.5 animate-spin" /> : <Camera className="mr-1 h-3.5 w-3.5" />} Lưu góc này
             </CtButton>
           </div>

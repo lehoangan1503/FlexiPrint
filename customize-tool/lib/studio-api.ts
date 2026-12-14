@@ -1,6 +1,9 @@
 /** Browser client for Studio 3D (server/studios.ts, server/render-jobs.ts). */
 
 import { CT_CONFIG } from "../config";
+import type { MoveCam, MoveKind, MovePlan } from "./studio-moves";
+
+export type MoveBody = { from_shot: string; to_shot?: string; kind?: MoveKind; text?: string; seconds?: number; fps?: number; amount?: number };
 import type { CtRenderJob, CtStudio, CtStudioCamera, CtStudioConfig, CtStudioDetail, CtStudioKind, CtStudioShot } from "../types/studio";
 
 async function call<T>(path: string, init?: RequestInit): Promise<T> {
@@ -24,6 +27,10 @@ export const studioApi = {
   deleteShot: (studioId: string, shotId: string) => call<void>(`studios/${studioId}/shots/${shotId}`, { method: "DELETE" }),
   mockup: (studioId: string, shotId: string, body: { product_id: string; relight: boolean }) =>
     call<{ job: CtRenderJob }>(`studios/${studioId}/shots/${shotId}/mockup`, json("POST", body)).then((r) => r.job),
+  planMove: (studioId: string, body: MoveBody) => call<{ plan: MovePlan; label: string; aspect: number; frames: MoveCam[] }>(`studios/${studioId}/moves/plan`, json("POST", body)),
+  renderMove: (studioId: string, body: MoveBody & { product_id?: string; resolution?: number }) =>
+    call<{ job: CtRenderJob }>(`studios/${studioId}/moves/render`, json("POST", body)).then((r) => r.job),
+  job: (id: string) => call<{ job: CtRenderJob }>(`render-jobs/${id}`).then((r) => r.job),
   jobs: (shotId: string) => call<{ jobs: CtRenderJob[] }>(`render-jobs?shot=${shotId}`).then((r) => r.jobs),
   renderShot: (studioId: string, shotId: string) => call<{ job: CtRenderJob }>(`studios/${studioId}/shots/${shotId}/render`, json("POST", {})).then((r) => r.job),
 };

@@ -131,6 +131,11 @@ flexiprint_save_files (urls → a folder).
   product's design on the shot's template (exact, no AI) → a product mockup "Studio 3D · <shot>"; relight: true adds
   a GPT-relit photo with the Blender print face pasted back ("… · ánh sáng GPT", one paid image call — only when asked).
   Web: base page → Studio 3D → a ready shot → "Dán design". wait_render_job → result.mockup / relight_url.
+- Studio video (since 2026-12-14): words, never keyframes. plan_camera_move {studio_id, from_shot, kind | text,
+  to_shot?, seconds?, fps?, amount?} → the plan + first/last camera; tell the user what it will do, then
+  render_camera_move (same args + product_id? resolution?) → job; wait_render_job → result.files.video (mp4, EEVEE,
+  24 fps default; ~1 s a frame, so keep clips short: 3–6 s). Kinds: push_in, pull_out, pan, orbit, crane_up,
+  crane_down, between (from_shot → to_shot). Web: Studio 3D → "Video" → Xem thử (preview in the 3D viewer) → Quay video.
   Camera numbers are BLENDER coordinates (Z up, metres); the viewer converts from glTF (Y up) itself.
   Laying designs, relight and camera moves for video come next (not yet).
 

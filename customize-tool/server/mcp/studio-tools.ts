@@ -11,7 +11,7 @@
  *
  *   studio_mockup   a product's design on a shot (+ GPT relight) → product mockups (server/studio-mockups.ts)
  *
- * Video comes next.
+ *   plan_camera_move / render_camera_move   video by words from saved shots (server/studio-videos.ts)
  */
 
 import { str } from "../ai/llm";
@@ -35,6 +35,16 @@ const STUDIO_FIELDS = {
   blend_url: { type: "string", description: "The .blend on R2 (https)." },
   glb_url: { type: "string", description: "The light .glb for the web viewer (https)." },
   config: { type: "object", description: "{place: bed|sofa|rack, bedstyle?, size: 60x80|50x60|30x40, fabric: fleece|sherpa, seeds?: number[], notes?}" },
+};
+
+const MOVE_ARGS = {
+  from_shot: { type: "string", description: "Start shot id (get_studio)." },
+  to_shot: { type: "string", description: "End shot id — kind between." },
+  kind: { type: "string", description: "push_in | pull_out | pan | orbit | crane_up | crane_down | between" },
+  text: { type: "string", description: "The move in words, instead of kind." },
+  seconds: { type: "number", description: "1–12, default 4." },
+  fps: { type: "number", description: "24 (default) or 30." },
+  amount: { type: "number", description: "push/pull share 0.02–0.8 · pan/orbit degrees (+ left) · crane metres." },
 };
 
 export const CT_MCP_STUDIO_TOOLS: CtMcpTool[] = [
@@ -142,6 +152,48 @@ export const CT_MCP_STUDIO_TOOLS: CtMcpTool[] = [
     run: async (ctx, args) => {
       const { studioMockup } = await import("../studio-mockups");
       return json(await answer(await studioMockup(await session(ctx, args), idOf(args, "studio_id"), idOf(args, "shot_id"), { product_id: idOf(args, "product_id"), relight: args.relight === true })));
+    },
+  },
+  {
+    name: "plan_camera_move",
+    description:
+      "Plan a video camera move by words, no keyframes: from a saved shot, a named kind (push_in, pull_out, pan, orbit, crane_up, crane_down, between = from_shot to to_shot) OR a sentence in text (Vietnamese/English: \"v\u00f2ng quanh ch\u0103n 60 \u0111\u1ed9 sang ph\u1ea3i, 4 gi\u00e2y\", \"\u0111\u1ea9y v\u00e0o 40%\", \"n\u00e2ng c\u1ea7n 50 cm\"). amount: push/pull share of the distance (0.35), pan/orbit degrees (+ left, \u2212 right), crane metres. seconds 1\u201312 (default 4), fps 24|30 (default 24). Answers the plan + one camera per frame (Blender metres) \u2014 nothing is saved or rendered. Show the user the plan, then render_camera_move with the same arguments.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        ...OPT_TASK_ARG,
+        ...STUDIO_ARG,
+        ...MOVE_ARGS,
+      },
+      required: ["studio_id", "from_shot"],
+    },
+    callers: ["agent", "user"],
+    run: async (ctx, args) => {
+      const { planCameraMove } = await import("../studio-videos");
+      const r = (await answer(await planCameraMove(await session(ctx, args), idOf(args, "studio_id"), args))) as { frames?: unknown[] } & Record<string, unknown>;
+      const f = Array.isArray(r.frames) ? r.frames : [];
+      return json({ ...r, frames: f.length, first: f[0], last: f[f.length - 1] });
+    },
+  },
+  {
+    name: "render_camera_move",
+    description:
+      "Film a camera move (same arguments as plan_camera_move) on the render machine: EEVEE on the studio's .blend, mp4 H.264. product_id: that product's design on the blanket (else white). resolution: long side px 480\u20131920 (960 default). Time \u2248 0.6\u20131.5 s per frame + ~1 min to open the scene (4 s at 24 fps \u2248 2\u20133 min). One video per studio at a time. Answers the job: wait_render_job \u2192 result.files.video (mp4) and files.poster.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        ...OPT_TASK_ARG,
+        ...STUDIO_ARG,
+        ...MOVE_ARGS,
+        product_id: { type: "string", description: "Optional: the product whose design goes on the blanket." },
+        resolution: { type: "number", description: "Long side px 480–1920, default 960." },
+      },
+      required: ["studio_id", "from_shot"],
+    },
+    callers: ["agent", "user"],
+    run: async (ctx, args) => {
+      const { renderCameraMove } = await import("../studio-videos");
+      return json(await answer(await renderCameraMove(await session(ctx, args), idOf(args, "studio_id"), args)));
     },
   },
   {

@@ -40,6 +40,7 @@
  *   GET    base-products · POST CtBaseProductBody · GET/PATCH/DELETE :id   product base (server/base-products.ts)
  *   GET|POST studios · GET|PATCH|DELETE studios/:id · POST studios/:id/shots · PATCH|DELETE studios/:id/shots/:shot
  *   PUT    base-products/:id/studios     { studio_ids } — Studio 3D (server/studios.ts, migration 045)
+ *   POST   studios/:id/moves/plan|render  camera move by words → frames | video job (server/studio-videos.ts)
  *   POST   studios/:id/shots/:shot/render · GET render-jobs · GET render-jobs/:id · POST render-jobs/:id/cancel
  *   render-worker/*                     Bearer CT_RENDER_WORKER_TOKEN: claim, jobs/:id/beat|files|done|fail (server/render-jobs.ts)
  *   GET    base-import/catalog?provider=&q=&page= · POST base-import/import · GET/POST base-import/teeinblue
@@ -362,6 +363,8 @@ async function route(req: NextRequest, path: string[]): Promise<NextResponse> {
     if (sub === "shots" && path[3] && UUID.test(path[3]) && !path[4] && method === "DELETE") return studios.deleteShot(session, id, path[3]);
     if (sub === "build" && !path[3] && method === "POST") return renderJobs.buildStudioScene(session, id);
     if (sub === "shots" && path[3] && UUID.test(path[3]) && path[4] === "render" && !path[5] && method === "POST") return renderJobs.renderShot(session, id, path[3]);
+    if (sub === "moves" && path[3] === "plan" && !path[4] && method === "POST") return (await import("./studio-videos")).planCameraMove(session, id, await readJson<unknown>(req));
+    if (sub === "moves" && path[3] === "render" && !path[4] && method === "POST") return (await import("./studio-videos")).renderCameraMove(session, id, await readJson<unknown>(req));
     if (sub === "shots" && path[3] && UUID.test(path[3]) && path[4] === "mockup" && !path[5] && method === "POST") return (await import("./studio-mockups")).studioMockup(session, id, path[3], await readJson<unknown>(req));
   }
   if (head === "render-jobs" && !id && method === "GET") {

@@ -15,6 +15,7 @@ import { studioApi } from "../../lib/studio-api";
 import { STUDIO_ASPECTS } from "../../lib/studio-camera";
 import type { StudioViewer } from "../../lib/studio-viewer";
 import { CtButton, CtInput, CtSelect } from "../ui";
+import { StudioVideoPanel } from "./studio-video-panel";
 import { ctConfirm } from "../dialogs";
 
 const STATUS: Record<CtStudioShot["status"], string> = { new: "chưa dựng", pending: "đang chờ máy dựng", rendering: "đang dựng", ready: "sẵn sàng", failed: "hỏng" };
@@ -253,6 +254,8 @@ function StudioPanel({ studioId, products, onMockup }: { studioId: string; produ
           </div>
         </>
       )}
+
+      {glb && shots.length > 0 && <StudioVideoPanel studioId={studio.id} shots={shots} products={products} viewer={() => viewerRef.current} />}
 
       <div className="space-y-1.5">
         <div className="text-xs font-semibold">Góc máy đã lưu ({shots.length})</div>

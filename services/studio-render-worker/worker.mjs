@@ -9,7 +9,7 @@
  * worker yields to it: before each claim it asks that worker's GET /health and waits while it says busy. It also
  * holds a lock file (GPU_LOCK) while Blender runs, which any other GPU job on the machine can honour.
  *
- * Job kinds handled now: template (a shot's Blender template), apply (a design laid on a template, ap_design_bl.py), scene (the studio's .blend + light .glb for the web
+ * Job kinds handled now: video (a camera move, video_bl.py + ffmpeg, EEVEE), template (a shot's Blender template), apply (a design laid on a template, ap_design_bl.py), scene (the studio's .blend + light .glb for the web
  * viewer: studio_room.py --save-blend, then export_glb.py beside this file). Others are left in the queue.
  *
  * Config (env, or worker.env next to this file — KEY=VALUE lines):
@@ -53,6 +53,7 @@ const LOCK = E.GPU_LOCK ?? "C:\\render-locks\\gpu.lock";
 const POLL = Number(E.POLL_MS ?? 15000);
 const TIMEOUT = Number(E.JOB_TIMEOUT_MIN ?? 40) * 60_000;
 const SAMPLES = Number(E.SAMPLES ?? 128);
+const FFMPEG = E.FFMPEG ?? "C:\\tools\\ffmpeg\\bin\\ffmpeg.exe";
 const LEASE = 300;
 
 const log = (...a) => console.log(new Date().toISOString(), ...a);
@@ -132,7 +133,7 @@ async function upload(jobId, path, name) {
   const form = new FormData();
   form.set("worker", NAME);
   form.set("name", name);
-  const type = name.endsWith(".png") ? "image/png" : name.endsWith(".glb") ? "model/gltf-binary" : "application/octet-stream";
+  const type = name.endsWith(".png") ? "image/png" : name.endsWith(".mp4") ? "video/mp4" : name.endsWith(".glb") ? "model/gltf-binary" : "application/octet-stream";
   form.set("file", new Blob([await readFile(path)], { type }), name);
   return (await api(`jobs/${jobId}/files`, form)).url;
 }
@@ -205,6 +206,45 @@ async function runApply(job, dir, setStop) {
   return { result: { files: { image: await upload(job.id, pic, "apply.png") } }, log: tail.slice(-3000) };
 }
 
+/**
+ * kind "video": a camera move (server/studio-videos.ts) filmed with EEVEE on the studio's .blend — video_bl.py beside
+ * this file renders one PNG per frame, ffmpeg joins an H.264 mp4. input: { studio: {blend_url}, frames, fps (plan.fps),
+ * aspect, resolution, engine, samples, design? }. Out: files.video (+ files.poster, the middle frame).
+ */
+async function runVideo(job, dir, setStop) {
+  const inp = job.input;
+  if (!inp?.studio?.blend_url || !Array.isArray(inp.frames) || inp.frames.length < 2) throw new Error("Job video thiếu .blend hoặc khung hình");
+  const blend = join(dir, "studio.blend");
+  await download(inp.studio.blend_url, blend);
+  const spec = join(dir, "moves.json");
+  const fps = Number(inp.plan?.fps ?? 24);
+  await writeFile(spec, JSON.stringify({ fps, aspect: inp.aspect ?? 0.8, resolution: inp.resolution ?? 960, engine: inp.engine ?? "EEVEE", samples: inp.samples ?? 32, frames: inp.frames }));
+  const args = [blend, "-P", join(HERE, "video_bl.py"), "--", spec, join(dir, "fr"), "--assets", join(SCRIPTS, "..", "assets")];
+  if (inp.design) {
+    await download(inp.design, join(dir, "design.png"));
+    args.push("--design", join(dir, "design.png"));
+  }
+  let lastBeat = 0;
+  const run = blender(args, (line) => {
+    if (line.startsWith("VIDEO_FRAME") && Date.now() - lastBeat > 20_000) {
+      lastBeat = Date.now();
+      api(`jobs/${job.id}/beat`, { worker: NAME, lease_seconds: LEASE, log: line }).catch(() => {});
+    }
+  });
+  setStop(run.stop);
+  const tail = await run.done;
+  const mp4 = join(dir, "video.mp4");
+  const ff = spawn(FFMPEG, ["-y", "-loglevel", "error", "-framerate", String(fps), "-i", join(dir, "fr", "f_%04d.png"), "-c:v", "libx264", "-pix_fmt", "yuv420p", "-crf", "18", "-movflags", "+faststart", mp4], { windowsHide: true });
+  let ffErr = "";
+  ff.stderr.on("data", (b) => (ffErr += b));
+  const code = await new Promise((r) => ff.on("close", r));
+  if (code !== 0 || !existsSync(mp4)) throw Object.assign(new Error(`ffmpeg lỗi: ${ffErr.slice(-400)}`), { log: tail });
+  const mid = String(Math.ceil(inp.frames.length / 2)).padStart(4, "0");
+  const files = { video: await upload(job.id, mp4, "video.mp4"), poster: await upload(job.id, join(dir, "fr", `f_${mid}.png`), "poster.png") };
+  const timing = tail.split("\n").find((l) => l.startsWith("VIDEO_DONE")) ?? "";
+  return { result: { files, frames: inp.frames.length, fps, render: timing }, log: tail.slice(-3000) };
+}
+
 /** kind "scene": the studio's .blend (cloth frozen) + the light .glb for the web viewer + the blanket's box. */
 async function runScene(job, dir, setStop) {
   const c = job.input.studio.config ?? {};
@@ -249,7 +289,7 @@ async function work(job) {
   }, 60_000);
   const killer = setTimeout(() => stop(), TIMEOUT);
   try {
-    const runner = { template: runTemplate, scene: runScene, apply: runApply }[job.kind];
+    const runner = { template: runTemplate, scene: runScene, apply: runApply, video: runVideo }[job.kind];
     if (!runner) throw new Error(`Worker chưa làm kind ${job.kind}`);
     const out = await runner(job, dir, (f) => (stop = f));
     if (cancelled) return;
@@ -282,7 +322,7 @@ async function main() {
       continue;
     }
     try {
-      job = (await api("claim", { worker: NAME, kinds: ["template", "scene", "apply"], lease_seconds: LEASE }))?.job ?? null;
+      job = (await api("claim", { worker: NAME, kinds: ["template", "scene", "apply", "video"], lease_seconds: LEASE }))?.job ?? null;
       if (job) {
         log("nhận", job.id, job.kind, basename(job.input?.shot?.name ?? ""));
         await work(job);

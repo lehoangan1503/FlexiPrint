@@ -52,10 +52,10 @@ export function BaseStudioSection({ baseId }: { baseId: string }) {
       <div className="flex flex-wrap items-center gap-1.5">
         {linked.map((s) => (
           <span key={s.id} className={`inline-flex items-center gap-1 rounded-md border px-2 py-1 text-xs ${openId === s.id ? "border-sky-500 bg-sky-500/10" : ""}`}>
-            <button type="button" className="font-medium hover:underline" onClick={() => setOpenId(s.id)}>
+            <button type="button" className="min-h-6 font-medium hover:underline" onClick={() => setOpenId(s.id)}>
               {s.name}
             </button>
-            <button type="button" aria-label="Bỏ studio khỏi base" title="Bỏ studio khỏi base" className="rounded p-0.5 text-muted-foreground hover:text-foreground" onClick={() => void setLinks(linked.filter((x) => x.id !== s.id).map((x) => x.id))}>
+            <button type="button" aria-label="Bỏ studio khỏi base" title="Bỏ studio khỏi base" className="inline-flex h-6 w-6 items-center justify-center rounded text-muted-foreground hover:text-foreground" onClick={() => void setLinks(linked.filter((x) => x.id !== s.id).map((x) => x.id))}>
               ×
             </button>
           </span>
@@ -240,7 +240,7 @@ function StudioPanel({ studioId }: { studioId: string }) {
             <CtSelect<string> value={String(aspect)} onChange={(v) => setAspect(Number(v))} options={STUDIO_ASPECTS.map((a) => ({ value: String(a.value), label: a.label }))} />
             <label className="flex items-center gap-1 text-xs">
               Tiêu cự
-              <input type="range" min={14} max={85} value={lens} onChange={(e) => setLens(Number(e.target.value))} aria-label="Tiêu cự mm" />
+              <input type="range" min={14} max={85} value={lens} onChange={(e) => setLens(Number(e.target.value))} aria-label="Tiêu cự mm" className="h-6" />
               <span className="w-10 tabular-nums">{lens} mm</span>
             </label>
             <CtInput value={shotName} onChange={(e) => setShotName(e.target.value)} placeholder="Tên góc (vd. Cận chăn trên giường)" className="w-60" />
@@ -261,10 +261,10 @@ function StudioPanel({ studioId }: { studioId: string }) {
                 // eslint-disable-next-line @next/next/no-img-element -- our R2 picture
                 <img src={s.template.image} alt={s.name} className="aspect-[4/5] w-full bg-neutral-100 object-contain" />
               ) : (
-                <div className="flex aspect-[4/5] w-full items-center justify-center bg-neutral-100 text-muted-foreground dark:bg-neutral-900">{STATUS[s.status]}</div>
+                <div className="flex aspect-[4/5] w-full items-center justify-center bg-neutral-100 text-neutral-700 dark:bg-neutral-900 dark:text-neutral-300">{STATUS[s.status]}</div>
               )}
               <div className="flex items-center gap-1 p-1.5">
-                <button type="button" className="truncate text-left font-medium hover:underline" title="Xem lại góc này trong cảnh 3D" onClick={() => viewerRef.current?.setCamera(s.camera)}>
+                <button type="button" className="min-h-6 truncate text-left font-medium hover:underline" title="Xem lại góc này trong cảnh 3D" onClick={() => viewerRef.current?.setCamera(s.camera)}>
                   {s.name}
                 </button>
                 <span className={`ml-auto shrink-0 ${s.status === "failed" ? "text-red-600 dark:text-red-400" : "text-muted-foreground"}`}>{STATUS[s.status]}</span>

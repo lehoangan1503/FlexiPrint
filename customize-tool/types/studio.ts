@@ -60,3 +60,28 @@ export interface CtStudioDetail {
   shots: CtStudioShot[];
   bases: Array<{ id: string; name: string }>;
 }
+
+export type CtRenderJobKind = "template" | "apply" | "video";
+export type CtRenderJobStatus = "pending" | "running" | "done" | "failed" | "cancelled";
+
+/** A Blender job for the render machine (migration 046, server/render-jobs.ts). */
+export interface CtRenderJob {
+  id: string;
+  user_id: string | null;
+  kind: CtRenderJobKind;
+  status: CtRenderJobStatus;
+  studio_id: string | null;
+  shot_id: string | null;
+  input: Record<string, unknown>;
+  result: Record<string, unknown>;
+  error: string | null;
+  log: string | null;
+  attempts: number;
+  max_attempts: number;
+  worker: string | null;
+  lease_until: string | null;
+  started_at: string | null;
+  finished_at: string | null;
+  created_at: string;
+  updated_at: string;
+}

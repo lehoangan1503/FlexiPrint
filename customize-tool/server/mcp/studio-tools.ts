@@ -7,11 +7,14 @@
  *   save_studio_shot · update_studio_shot · delete_studio_shot
  *   set_base_studios
  *
- * Rendering a shot's template, laying designs and relight come with the render queue (plan step 2+).
+ *   render_studio_shot · list_render_jobs · get_render_job · wait_render_job · cancel_render_job   (queue, server/render-jobs.ts)
+ *
+ * Laying designs, relight and video come next (plan step 5+).
  */
 
 import { str } from "../ai/llm";
 import * as studios from "../studios";
+import * as renderJobs from "../render-jobs";
 import { answer, idOf, session } from "./crud-tools";
 import { OPT_TASK_ARG, json } from "./task-common";
 import type { CtMcpTool } from "./tools";
@@ -107,6 +110,56 @@ export const CT_MCP_STUDIO_TOOLS: CtMcpTool[] = [
     inputSchema: { type: "object", properties: { ...OPT_TASK_ARG, ...STUDIO_ARG, shot_id: { type: "string", description: "From get_studio." } }, required: ["studio_id", "shot_id"] },
     callers: ["agent", "user"],
     run: async (ctx, args) => json(await answer(await studios.deleteShot(await session(ctx, args), idOf(args, "studio_id"), idOf(args, "shot_id")))),
+  },
+  {
+    name: "render_studio_shot",
+    description:
+      "Queue the Blender template of a saved shot on the render machine (next-pc-02): the scene with the print face blank + its light and uv maps, rendered once, then every design is laid on it. Answers the job; an already queued one is given back instead of a second. The machine being off just leaves it waiting. A template takes minutes: wait_render_job.",
+    inputSchema: { type: "object", properties: { ...OPT_TASK_ARG, ...STUDIO_ARG, shot_id: { type: "string", description: "From get_studio." } }, required: ["studio_id", "shot_id"] },
+    callers: ["agent", "user"],
+    run: async (ctx, args) => json(await answer(await renderJobs.renderShot(await session(ctx, args), idOf(args, "studio_id"), idOf(args, "shot_id")))),
+  },
+  {
+    name: "list_render_jobs",
+    description: "The latest 50 render jobs, optionally of one shot or one status (pending | running | done | failed | cancelled).",
+    inputSchema: { type: "object", properties: { ...OPT_TASK_ARG, shot_id: { type: "string", description: "Optional." }, status: { type: "string", description: "Optional." } } },
+    callers: ["agent", "user"],
+    run: async (ctx, args) => {
+      const shot = str(args.shot_id).trim();
+      return json(await answer(await renderJobs.listRenderJobs(await session(ctx, args), shot ? idOf(args, "shot_id") : null, str(args.status).trim() || null)));
+    },
+  },
+  {
+    name: "get_render_job",
+    description: "One render job: status, worker, attempts, error, log tail, result files.",
+    inputSchema: { type: "object", properties: { ...OPT_TASK_ARG, job_id: { type: "string", description: "From render_studio_shot / list_render_jobs." } }, required: ["job_id"] },
+    callers: ["agent", "user"],
+    run: async (ctx, args) => json(await answer(await renderJobs.getRenderJob(await session(ctx, args), idOf(args, "job_id")))),
+  },
+  {
+    name: "wait_render_job",
+    description: "Wait (≤ 55 s) until a render job is done, failed or cancelled; still pending/running after that → its state now (call again).",
+    inputSchema: { type: "object", properties: { ...OPT_TASK_ARG, job_id: { type: "string", description: "The job." } }, required: ["job_id"] },
+    callers: ["agent", "user"],
+    run: async (ctx, args) => {
+      const s = await session(ctx, args);
+      const id = idOf(args, "job_id");
+      const until = Date.now() + 55_000;
+      for (;;) {
+        const out = await answer(await renderJobs.getRenderJob(s, id));
+        const st = (out.job as { status?: string } | undefined)?.status;
+        if (st !== "pending" && st !== "running") return json(out);
+        if (Date.now() > until) return json({ ...out, still: "not finished — call wait_render_job again" });
+        await new Promise((r) => setTimeout(r, 4000));
+      }
+    },
+  },
+  {
+    name: "cancel_render_job",
+    description: "Stop a pending or running render job (the worker drops it at its next heartbeat). Only when the user asks.",
+    inputSchema: { type: "object", properties: { ...OPT_TASK_ARG, job_id: { type: "string", description: "The job." } }, required: ["job_id"] },
+    callers: ["agent", "user"],
+    run: async (ctx, args) => json(await answer(await renderJobs.cancelRenderJob(await session(ctx, args), idOf(args, "job_id")))),
   },
   {
     name: "set_base_studios",

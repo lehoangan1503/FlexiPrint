@@ -76,6 +76,7 @@ export const CT_TABLES = {
   studios: "ct_studios",
   studioShots: "ct_studio_shots",
   baseStudios: "ct_base_studios",
+  renderJobs: "ct_render_jobs",
 } as const;
 
 /** Fonts offered for text regions (Google Fonts families). */

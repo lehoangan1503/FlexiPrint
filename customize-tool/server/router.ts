@@ -40,6 +40,8 @@
  *   GET    base-products · POST CtBaseProductBody · GET/PATCH/DELETE :id   product base (server/base-products.ts)
  *   GET|POST studios · GET|PATCH|DELETE studios/:id · POST studios/:id/shots · PATCH|DELETE studios/:id/shots/:shot
  *   PUT    base-products/:id/studios     { studio_ids } — Studio 3D (server/studios.ts, migration 045)
+ *   POST   studios/:id/shots/:shot/render · GET render-jobs · GET render-jobs/:id · POST render-jobs/:id/cancel
+ *   render-worker/*                     Bearer CT_RENDER_WORKER_TOKEN: claim, jobs/:id/beat|files|done|fail (server/render-jobs.ts)
  *   GET    base-import/catalog?provider=&q=&page= · POST base-import/import · GET/POST base-import/teeinblue
  *   POST   base-import/refresh { baseId }
  *                                         import a product base from Printbelle / Merchize (server/base-import.ts)
@@ -177,6 +179,7 @@ import * as packImages from "./pack-images";
 import * as prices from "./price-tables";
 import * as bases from "./base-products";
 import * as studios from "./studios";
+import * as renderJobs from "./render-jobs";
 import { getBaseStoreState, republishBase } from "./base-republish";
 import { autoBaseScenes, autoBaseScenesState, cronBaseScenes, makeBaseScene } from "./base-scenes";
 import { makeBaseAssembly } from "./base-assembly";
@@ -267,6 +270,19 @@ async function route(req: NextRequest, path: string[]): Promise<NextResponse> {
   if (path[0] === "cron" && path[1] === "template-cdn" && req.method === "POST") return cronTemplateCdn(req.headers.get("authorization"));
   if (path[0] === "cron" && path[1] === "base-scenes" && req.method === "POST") return cronBaseScenes(req.headers.get("authorization"), await readJson<unknown>(req));
   if (path[0] === "mcp" && path.length === 1) return mcpEndpoint(req);
+  // The render machine (server/render-jobs.ts): its own token, no session.
+  if (path[0] === "render-worker" && req.method === "POST") {
+    const auth = req.headers.get("authorization");
+    if (path[1] === "claim" && path.length === 2) return renderJobs.workerClaim(auth, await readJson<unknown>(req));
+    const [, jobsWord, jobId, action] = path;
+    if (jobsWord === "jobs" && jobId && UUID.test(jobId) && path.length === 4) {
+      if (action === "beat") return renderJobs.workerBeat(auth, jobId, await readJson<unknown>(req));
+      if (action === "files") return renderJobs.workerUpload(auth, jobId, await req.formData().catch(() => null));
+      if (action === "done") return renderJobs.workerDone(auth, jobId, await readJson<unknown>(req));
+      if (action === "fail") return renderJobs.workerFail(auth, jobId, await readJson<unknown>(req));
+    }
+    return h.jsonError("Không có đường này", 404);
+  }
 
   const session = await ctSession();
   if (!session) return h.jsonError("Chưa đăng nhập", 401);
@@ -344,7 +360,14 @@ async function route(req: NextRequest, path: string[]): Promise<NextResponse> {
     if (sub === "shots" && !path[3] && method === "POST") return studios.createShot(session, id, await readJson<unknown>(req));
     if (sub === "shots" && path[3] && UUID.test(path[3]) && !path[4] && method === "PATCH") return studios.updateShot(session, id, path[3], await readJson<unknown>(req));
     if (sub === "shots" && path[3] && UUID.test(path[3]) && !path[4] && method === "DELETE") return studios.deleteShot(session, id, path[3]);
+    if (sub === "shots" && path[3] && UUID.test(path[3]) && path[4] === "render" && !path[5] && method === "POST") return renderJobs.renderShot(session, id, path[3]);
   }
+  if (head === "render-jobs" && !id && method === "GET") {
+    const sp = req.nextUrl.searchParams;
+    return renderJobs.listRenderJobs(session, sp.get("shot"), sp.get("status"));
+  }
+  if (head === "render-jobs" && id && UUID.test(id) && !sub && method === "GET") return renderJobs.getRenderJob(session, id);
+  if (head === "render-jobs" && id && UUID.test(id) && sub === "cancel" && !path[3] && method === "POST") return renderJobs.cancelRenderJob(session, id);
   if (head === "base-products" && id && UUID.test(id) && sub === "studios" && !path[3] && method === "PUT") return studios.setBaseStudios(session, id, await readJson<unknown>(req));
 
   if (head === "base-products" && !sub) {

@@ -121,8 +121,11 @@ flexiprint_save_files (urls → a folder).
   template is rendered ONCE (status new → pending → rendering → ready), then every design is laid on it and ChatGPT
   redoes the light. Changing a shot's camera or seed sets it back to new.
 - Tools: list_studios {base_product_id?}, get_studio, create_studio, update_studio, delete_studio (ask first),
-  save_studio_shot, update_studio_shot, delete_studio_shot (ask first), set_base_studios. Rendering, laying designs,
-  relight and camera moves for video come next (not yet).
+  save_studio_shot, update_studio_shot, delete_studio_shot (ask first), set_base_studios.
+- Render queue (since 2026-12-14): render_studio_shot {studio_id, shot_id} queues the shot's Blender template on the
+  render machine (next-pc-02, one heavy job at a time; machine off = the job waits) → wait_render_job / get_render_job
+  / list_render_jobs / cancel_render_job. Done → the shot is "ready" and its template files are on get_studio.
+  Laying designs, relight and camera moves for video come next (not yet).
 
 ## Every editor button has a tool (asked 2026-11-24)
 What the web page does, a tool does — through the same handler, so the same owner rules hold.

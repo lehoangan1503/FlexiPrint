@@ -33,9 +33,8 @@ export function StudioVideoPanel({ studioId, shots, products, viewer }: { studio
   const body = () => ({
     from_shot: from,
     ...(to ? { to_shot: to } : {}),
-    ...(kind === "text" ? { text } : { kind }),
-    seconds,
-    fps,
+    // A typed sentence carries its own seconds / fps ("… 3 giây"); the boxes only fill what it leaves out.
+    ...(kind === "text" ? { text, ...(/\d\s*(giây|giay|s\b)/i.test(text) ? {} : { seconds }), ...(/\d\s*(fps|hình|hinh)/i.test(text) ? {} : { fps }) } : { kind, seconds, fps }),
   });
 
   const preview = async () => {
@@ -43,6 +42,7 @@ export function StudioVideoPanel({ studioId, shots, products, viewer }: { studio
     try {
       const r = await studioApi.planMove(studioId, body());
       setSeconds(r.plan.seconds);
+      setFps(r.plan.fps);
       setInfo(`${r.label} · ${r.plan.seconds} giây · ${r.plan.fps} hình/giây · ${r.frames.length} khung${r.plan.kind === "pan" || r.plan.kind === "orbit" ? ` · ${r.plan.amount}°` : ""}`);
       play(r.frames, r.plan.fps, r.aspect);
     } catch (e) {

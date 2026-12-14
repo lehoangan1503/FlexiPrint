@@ -23,7 +23,7 @@
  *   GET    products/:id                  → CtProductBundle
  *   GET    products/:id/neighbors        → { older, newer }  the product before / after it in the list (editor ‹ ›)
  *   PATCH  products/:id                  CtUpdateProductBody
- *   PUT    products/:id/heart            { on } → { hearted, hearts }   the caller's heart (migration 044); GET products?hearted=1 = only theirs
+ *   PUT    products/:id/heart            { on } → { hearted, hearts }   the caller's heart (migration 044); GET products?hearted=1 = hearted by anyone, hearted=mine = only theirs
  *   DELETE products/:id
  *   PUT    products/:id/design           CtSaveDesignBody
  *   POST   products/:id/publish          → snapshot into ct_templates (Shopify)
@@ -376,7 +376,7 @@ async function route(req: NextRequest, path: string[]): Promise<NextResponse> {
           offset: Number(sp.get("offset") ?? 0),
           limit: sp.get("limit") ? Number(sp.get("limit")) : undefined,
           owners: ownersParam(sp.get("owners")),
-          hearted: sp.get("hearted") === "1",
+          hearted: sp.get("hearted") === "mine" ? "mine" : sp.get("hearted") === "1" ? "all" : undefined,
         });
       }
       if (method === "POST") {

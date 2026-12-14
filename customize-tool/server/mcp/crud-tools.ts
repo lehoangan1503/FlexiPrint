@@ -234,17 +234,17 @@ export const CT_MCP_CRUD_TOOLS: CtMcpTool[] = [
   },
   {
     name: "list_hearted_products",
-    description: "The products (or artworks, kind \"artwork\") the user hearted — the list's \"Đã thả tim\" filter, every store unless store is given: id, name, heart count, deployed or not.",
+    description: "The products (or artworks, kind \"artwork\") hearted by anyone — the list's \"Đã thả tim\" filter (default) — or only by the user with mine:true (\"Tôi thả tim\"), every store unless store is given: id, name, heart count, deployed or not.",
     inputSchema: {
       type: "object",
-      properties: { ...OPT_TASK_ARG, kind: { type: "string", description: "product (default) or artwork." }, q: { type: "string", description: "Part of the name." }, store: { type: "string", description: "A store id; default every store." } },
+      properties: { ...OPT_TASK_ARG, kind: { type: "string", description: "product (default) or artwork." }, q: { type: "string", description: "Part of the name." }, store: { type: "string", description: "A store id; default every store." }, mine: { type: "boolean", description: "true = only the user's own hearts; default everyone's." } },
       required: [],
     },
     callers: ["agent", "user"],
     run: async (ctx, args) => {
       const s = await session(ctx, args);
       const kind = args.kind === "artwork" ? "artwork" : "product";
-      const out = await answer(await listProducts(s, str(args.q).trim(), kind, str(args.store).trim() || "all", { limit: 500, hearted: true }));
+      const out = await answer(await listProducts(s, str(args.q).trim(), kind, str(args.store).trim() || "all", { limit: 500, hearted: args.mine === true ? "mine" : "all" }));
       const rows = (out.products as Array<{ id: string; name: string; hearts?: number; shopify?: { url?: string } | null }>) ?? [];
       return json({ total: out.total, products: rows.map((p) => ({ product_id: p.id, name: p.name, hearts: p.hearts ?? 0, shopify: p.shopify?.url ?? null })) });
     },

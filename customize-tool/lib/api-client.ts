@@ -106,9 +106,9 @@ export const ctApi = {
   /** One page of the list (newest first): `more` = there are older ones, `next` = the offset to ask next. */
   /** `owners: "saved"` = filtered by the people ticked in "Người đăng" (kept in the DB), and `people` = everyone who
    * posted in this list with their counts (migration 038). */
-  listProductsPage: (q: string, kind: CtProductKind | undefined, offset: number, limit: number, owners?: "saved", hearted?: boolean) =>
+  listProductsPage: (q: string, kind: CtProductKind | undefined, offset: number, limit: number, owners?: "saved", hearted?: "all" | "mine") =>
     call<{ products: CtProductListRow[]; total: number; more: boolean; next: number; people?: CtListPerson[]; owners?: string[] }>(
-      `products?q=${encodeURIComponent(q)}${kind ? `&kind=${kind}` : ""}&offset=${offset}&limit=${limit}${owners ? `&owners=${owners}` : ""}${hearted ? "&hearted=1" : ""}`,
+      `products?q=${encodeURIComponent(q)}${kind ? `&kind=${kind}` : ""}&offset=${offset}&limit=${limit}${owners ? `&owners=${owners}` : ""}${hearted ? `&hearted=${hearted === "mine" ? "mine" : "1"}` : ""}`,
     ),
   /** The caller's heart on a product (migration 044): on / off → the product's heart count. */
   setHeart: (id: string, on: boolean) => call<{ hearted: boolean; hearts: number }>(`products/${id}/heart`, json("PUT", { on })),

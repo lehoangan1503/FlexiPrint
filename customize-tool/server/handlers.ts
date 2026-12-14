@@ -102,7 +102,7 @@ export async function listProducts(
   search: string,
   kind: CtProductKind | null = null,
   store: string | null = null,
-  page: { offset?: number; limit?: number; owners?: "saved" | string[]; hearted?: boolean } = {},
+  page: { offset?: number; limit?: number; owners?: "saved" | string[]; hearted?: "all" | "mine" } = {},
 ): Promise<NextResponse> {
   // Paged (found 2026-11-23: a flat 200 cap hid every older product, with no way to reach them).
   const offset = Math.max(0, Math.floor(page.offset ?? 0) || 0);
@@ -127,7 +127,7 @@ export async function listProducts(
   }
   let q = s.supabase
     .from(CT_TABLES.products)
-    // "Đã thả tim" (migration 044): only the caller's hearted ones — joined in the DB so paging and the count hold.
+    // "Đã thả tim" (migration 044; 2026-12-14: everyone's hearts by default, "mine" = only the caller's) — joined in the DB so paging and the count hold.
     .select(`*, main_asset:ct_assets!ct_products_main_asset_fk(url,width,height), base_product:ct_base_products(id,name)${page.hearted ? ", ct_product_hearts!inner(user_id)" : ""}`, { count: "exact" })
     // Newest made first — not the last one edited (asked 2026-10-29: opening a product must not move it up).
     .order("created_at", { ascending: false })
@@ -137,7 +137,7 @@ export async function listProducts(
   if (kind) q = q.eq("kind", kind);
   if (storeId) q = q.eq("store_id", storeId);
   if (activeOwners.length) q = q.in("user_id", activeOwners);
-  if (page.hearted) q = q.eq("ct_product_hearts.user_id", s.user.id);
+  if (page.hearted === "mine") q = q.eq("ct_product_hearts.user_id", s.user.id);
   const { data, error, count } = await q.returns<Omit<CtProductListRow, "mockup_url">[]>();
   if (error) return jsonError(error.message, 500);
   const total = count ?? offset + (data?.length ?? 0);

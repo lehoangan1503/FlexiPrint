@@ -22,14 +22,15 @@ import { FilterChips, type CtFilterOption } from "./filter-chips";
 import { thumbUrl } from "../lib/thumb-url";
 
 /** The list's filters (asked 2026-11-03); a new one = one more entry here + its test in FILTER_TEST. */
-type ProductFilter = "all" | "deployed" | "not-deployed" | "no-mockup" | "ads" | "hearted";
+type ProductFilter = "all" | "deployed" | "not-deployed" | "no-mockup" | "ads" | "hearted" | "my-hearted";
 const FILTERS: Array<CtFilterOption<ProductFilter>> = [
   { value: "all", label: "Tất cả" },
   { value: "deployed", label: "Đã deploy" },
   { value: "not-deployed", label: "Chưa deploy" },
   { value: "no-mockup", label: "Chưa có mockup" },
   { value: "ads", label: "Chạy ads" },
-  { value: "hearted", label: "Đã thả tim", title: "Sản phẩm bạn đã thả tim" },
+  { value: "hearted", label: "Đã thả tim", title: "Sản phẩm được ai đó thả tim" },
+  { value: "my-hearted", label: "Tôi thả tim", title: "Sản phẩm bạn đã thả tim" },
 ];
 const FILTER_TEST: Record<ProductFilter, (p: CtProductListRow) => boolean> = {
   all: () => true,
@@ -37,7 +38,8 @@ const FILTER_TEST: Record<ProductFilter, (p: CtProductListRow) => boolean> = {
   "not-deployed": (p) => !p.shopify,
   "no-mockup": (p) => !p.mockup_url,
   ads: (p) => p.config?.adsPick === true,
-  hearted: (p) => p.hearted === true,
+  hearted: (p) => (p.hearts ?? 0) > 0,
+  "my-hearted": (p) => p.hearted === true,
 };
 
 /** Cards per page of the list ("Xem thêm" loads the next page; 2026-11-23: a flat 200 cap hid the rest). */
@@ -96,7 +98,7 @@ export function CustomizeProductList({
   const [search, setSearch] = useState("");
   const [filter, setFilter] = useState<ProductFilter>("all");
   /** "Đã thả tim" is filtered by the server (the caller's hearts across every page, not only the loaded ones). */
-  const hearted = filter === "hearted";
+  const hearted = filter === "hearted" ? "all" : filter === "my-hearted" ? "mine" : undefined;
   // Only the products of the ticked people (asked 2026-11-20); none ticked = everyone. Since 2026-11-24 the people
   // come from the whole list in the DB and the ticks are kept in the DB (migration 038) — they were taken from the 100
   // loaded, so the filter vanished whenever those 100 were one person's, and ticks lived in one browser only.

@@ -9,7 +9,9 @@
  *
  *   render_studio_shot · list_render_jobs · get_render_job · wait_render_job · cancel_render_job   (queue, server/render-jobs.ts)
  *
- * Laying designs, relight and video come next (plan step 5+).
+ *   studio_mockup   a product's design on a shot (+ GPT relight) → product mockups (server/studio-mockups.ts)
+ *
+ * Video comes next.
  */
 
 import { str } from "../ai/llm";
@@ -126,6 +128,21 @@ export const CT_MCP_STUDIO_TOOLS: CtMcpTool[] = [
     inputSchema: { type: "object", properties: { ...OPT_TASK_ARG, ...STUDIO_ARG, shot_id: { type: "string", description: "From get_studio." } }, required: ["studio_id", "shot_id"] },
     callers: ["agent", "user"],
     run: async (ctx, args) => json(await answer(await renderJobs.renderShot(await session(ctx, args), idOf(args, "studio_id"), idOf(args, "shot_id")))),
+  },
+  {
+    name: "studio_mockup",
+    description:
+      "Lay a product's design on a saved shot whose template is ready (shot status ready): the render machine pastes the design on the blanket's print face exactly (~1 min incl. queue), the picture is added to the product's mockups as \"Studio 3D · <shot>\". relight: true also has GPT redraw the light as a real photo on the Flexi server (one gpt-image call, ~1–3 min) and pastes the Blender print face back over it — a second mockup \"… · ánh sáng GPT\". Answers the job: wait_render_job, then its result has mockup (url) and relight (running | done | failed: …, relight_url).",
+    inputSchema: {
+      type: "object",
+      properties: { ...OPT_TASK_ARG, ...STUDIO_ARG, shot_id: { type: "string", description: "A ready shot (get_studio)." }, product_id: { type: "string", description: "The product (kind product) whose design to lay." }, relight: { type: "boolean", description: "Also make the GPT-relit photo (uses image quota)." } },
+      required: ["studio_id", "shot_id", "product_id"],
+    },
+    callers: ["agent", "user"],
+    run: async (ctx, args) => {
+      const { studioMockup } = await import("../studio-mockups");
+      return json(await answer(await studioMockup(await session(ctx, args), idOf(args, "studio_id"), idOf(args, "shot_id"), { product_id: idOf(args, "product_id"), relight: args.relight === true })));
+    },
   },
   {
     name: "list_render_jobs",

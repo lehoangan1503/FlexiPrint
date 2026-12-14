@@ -4,12 +4,13 @@
  * Product base page → "Studio 3D" (plan docs/plan/2026-12-14_studio-3d.md step 4). The studios the base uses; one
  * opened in a three.js viewer (lib/studio-viewer.ts) to orbit / pan / zoom; "Lưu góc" saves what is on screen as a
  * shot (Blender numbers, lib/studio-camera.ts) and "Dựng khung mẫu" sends it to the render machine. Same API as the
- * MCP studio tools (server/studios.ts, server/render-jobs.ts).
+ * MCP studio tools (server/studios.ts, server/render-jobs.ts). A ready shot: "Dán design" lays a product's design on it
+ * (+ optional GPT relight, server/studio-mockups.ts) — the pictures become that product's mockups, listed in Mockups.
  */
 
 import { useCallback, useEffect, useRef, useState } from "react";
-import { Camera, Loader2, Plus, RefreshCw, Trash2 } from "lucide-react";
-import type { CtStudio, CtStudioDetail, CtStudioShot } from "../../types/studio";
+import { Camera, ImagePlus, Loader2, Plus, RefreshCw, Trash2 } from "lucide-react";
+import type { CtRenderJob, CtStudio, CtStudioDetail, CtStudioShot } from "../../types/studio";
 import { studioApi } from "../../lib/studio-api";
 import { STUDIO_ASPECTS } from "../../lib/studio-camera";
 import type { StudioViewer } from "../../lib/studio-viewer";
@@ -18,7 +19,9 @@ import { ctConfirm } from "../dialogs";
 
 const STATUS: Record<CtStudioShot["status"], string> = { new: "chưa dựng", pending: "đang chờ máy dựng", rendering: "đang dựng", ready: "sẵn sàng", failed: "hỏng" };
 
-export function BaseStudioSection({ baseId }: { baseId: string }) {
+type ProductRef = { id: string; name: string };
+
+export function BaseStudioSection({ baseId, products, onMockup }: { baseId: string; products: ProductRef[]; onMockup: () => void }) {
   const [linked, setLinked] = useState<CtStudio[] | null>(null);
   const [all, setAll] = useState<CtStudio[]>([]);
   const [openId, setOpenId] = useState<string | null>(null);
@@ -78,7 +81,7 @@ export function BaseStudioSection({ baseId }: { baseId: string }) {
         />
       </div>
       {linked.length === 0 && <p className="text-xs text-muted-foreground">Base này chưa gắn studio 3D nào.</p>}
-      {openId && linked.some((s) => s.id === openId) && <StudioPanel key={openId} studioId={openId} />}
+      {openId && linked.some((s) => s.id === openId) && <StudioPanel key={openId} studioId={openId} products={products} onMockup={onMockup} />}
     </div>
   );
 }
@@ -127,7 +130,7 @@ function NewStudio({ onCreated }: { onCreated: (s: CtStudio) => void | Promise<v
   );
 }
 
-function StudioPanel({ studioId }: { studioId: string }) {
+function StudioPanel({ studioId, products, onMockup }: { studioId: string; products: ProductRef[]; onMockup: () => void }) {
   const [detail, setDetail] = useState<CtStudioDetail | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [aspect, setAspect] = useState(0.8);
@@ -287,6 +290,7 @@ function StudioPanel({ studioId }: { studioId: string }) {
                   <Trash2 className="h-3.5 w-3.5" />
                 </CtButton>
               </div>
+              {s.status === "ready" && <ShotMockup studioId={studio.id} shot={s} products={products} onDone={onMockup} />}
               {s.error && <p className="px-1.5 pb-1.5 text-red-600 dark:text-red-400">{s.error}</p>}
             </div>
           ))}
@@ -295,3 +299,69 @@ function StudioPanel({ studioId }: { studioId: string }) {
     </div>
   );
 }
+
+/** A ready shot → one product's design on it (+ GPT relight). Polls the job until the mockup(s) are on the product. */
+function ShotMockup({ studioId, shot, products, onDone }: { studioId: string; shot: CtStudioShot; products: ProductRef[]; onDone: () => void }) {
+  const [productId, setProductId] = useState<string>(products[0]?.id ?? "");
+  const [relight, setRelight] = useState(false);
+  const [job, setJob] = useState<CtRenderJob | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const r = (job?.result ?? {}) as { mockup?: string; relight?: string | null; relight_url?: string };
+  const finished = !!job && (job.status === "failed" || job.status === "cancelled" || (job.status === "done" && (!!r.mockup || !!r.relight) && r.relight !== "running"));
+  useEffect(() => {
+    if (!job || finished) return;
+    const t = setInterval(async () => {
+      const list = await studioApi.jobs(shot.id).catch(() => null);
+      const now = list?.find((j) => j.id === job.id);
+      if (now) setJob(now);
+    }, 6000);
+    return () => clearInterval(t);
+  }, [job, finished, shot.id]);
+  useEffect(() => {
+    if (finished && job?.status === "done") onDone();
+    // once per finished job
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [finished, job?.id]);
+
+  if (!products.length) return <p className="px-1.5 pb-1.5 text-muted-foreground">Base chưa có sản phẩm để dán design.</p>;
+  const busy = !!job && !finished;
+  const step = !job ? "" : job.status === "pending" ? "Đang chờ máy dựng…" : job.status === "running" ? "Máy dựng đang dán design…" : r.relight === "running" ? "GPT đang làm lại ánh sáng (1–3 phút)…" : "";
+  return (
+    <div className="space-y-1.5 border-t px-1.5 py-1.5">
+      <CtSelect<string> value={productId} onChange={setProductId} placeholder="Chọn sản phẩm" options={products.map((p) => ({ value: p.id, label: p.name }))} />
+      <label className="flex min-h-6 items-center gap-1.5">
+        <input type="checkbox" className="h-4 w-4" checked={relight} onChange={(e) => setRelight(e.target.checked)} />
+        Làm lại ánh sáng GPT (tốn 1 lượt ảnh)
+      </label>
+      <CtButton
+        size="sm"
+        disabled={busy || !productId}
+        onClick={async () => {
+          setError(null);
+          try {
+            setJob(await studioApi.mockup(studioId, shot.id, { product_id: productId, relight }));
+          } catch (e) {
+            setError((e as Error).message);
+          }
+        }}
+      >
+        {busy ? <Loader2 className="mr-1 h-3.5 w-3.5 animate-spin" /> : <ImagePlus className="mr-1 h-3.5 w-3.5" />} Dán design
+      </CtButton>
+      {step && <p className="text-muted-foreground">{step}</p>}
+      {(r.mockup || r.relight_url) && (
+        <div className="grid grid-cols-2 gap-1">
+          {[r.mockup, r.relight_url].filter(Boolean).map((u) => (
+            <a key={u} href={u} target="_blank" rel="noreferrer" title="Mở ảnh cỡ thật">
+              {/* eslint-disable-next-line @next/next/no-img-element -- our R2 picture */}
+              <img src={u} alt="Mockup studio 3D" className="aspect-[4/5] w-full rounded object-cover" />
+            </a>
+          ))}
+        </div>
+      )}
+      {job?.status === "failed" && <p className="text-red-600 dark:text-red-400">{job.error}</p>}
+      {r.relight?.startsWith("failed") && <p className="text-red-600 dark:text-red-400">Làm lại ánh sáng hỏng: {r.relight.slice(8)}</p>}
+      {error && <p className="text-red-600 dark:text-red-400">{error}</p>}
+    </div>
+  );
+}
+

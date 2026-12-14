@@ -206,6 +206,11 @@ export function workerDone(authorization: string | null, id: string, raw: unknow
       const files = obj(result.files);
       await db.from(CT_TABLES.studioShots).update({ status: "ready", template: files, error: null }).eq("id", job.shot_id);
     }
+    if (job.kind === "apply") {
+      const image = String(obj(result.files).image ?? "");
+      // The mockup (+ GPT relight, minutes) is finished in the background: the worker is answered at once.
+      if (image) void import("./studio-mockups").then((m) => m.finishApply(db, { ...job, result }, image)).catch((e) => console.error("[ct] studio apply", e));
+    }
     if (job.studio_id && job.kind === "scene") {
       const files = obj(result.files);
       const { data: st } = await db.from(CT_TABLES.studios).select("config").eq("id", job.studio_id).maybeSingle<{ config: Record<string, unknown> }>();

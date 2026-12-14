@@ -127,6 +127,10 @@ flexiprint_save_files (urls → a folder).
   / list_render_jobs / cancel_render_job. Done → the shot is "ready" and its template files are on get_studio.
   build_studio_scene {studio_id} builds the studio's .blend + light .glb (web viewer) from its config; do it once
   after create_studio. Web: the product base page → "Studio 3D" — orbit the room, "Lưu góc" = save_studio_shot.
+- Studio mockup (since 2026-12-14): studio_mockup {studio_id, shot_id (ready), product_id, relight?} lays the
+  product's design on the shot's template (exact, no AI) → a product mockup "Studio 3D · <shot>"; relight: true adds
+  a GPT-relit photo with the Blender print face pasted back ("… · ánh sáng GPT", one paid image call — only when asked).
+  Web: base page → Studio 3D → a ready shot → "Dán design". wait_render_job → result.mockup / relight_url.
   Camera numbers are BLENDER coordinates (Z up, metres); the viewer converts from glTF (Y up) itself.
   Laying designs, relight and camera moves for video come next (not yet).
 

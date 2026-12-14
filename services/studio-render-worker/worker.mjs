@@ -9,7 +9,7 @@
  * worker yields to it: before each claim it asks that worker's GET /health and waits while it says busy. It also
  * holds a lock file (GPU_LOCK) while Blender runs, which any other GPU job on the machine can honour.
  *
- * Job kinds handled now: template (a shot's Blender template), scene (the studio's .blend + light .glb for the web
+ * Job kinds handled now: template (a shot's Blender template), apply (a design laid on a template, ap_design_bl.py), scene (the studio's .blend + light .glb for the web
  * viewer: studio_room.py --save-blend, then export_glb.py beside this file). Others are left in the queue.
  *
  * Config (env, or worker.env next to this file — KEY=VALUE lines):
@@ -176,6 +176,35 @@ async function runTemplate(job, dir, setStop) {
   return { result: { files }, log: tail };
 }
 
+async function download(url, path) {
+  const res = await fetch(url);
+  if (!res.ok) throw new Error(`Tải ${url}: HTTP ${res.status}`);
+  await writeFile(path, Buffer.from(await res.arrayBuffer()));
+}
+
+/**
+ * kind "apply": a design laid on a shot's template — blender_mockup's ap_design_bl.py (no path tracing, ~0.6 s;
+ * design × template light, AgX as the studio). input: { template: {image, light, uv}, design: url, name }.
+ * Out: files.image. The print face for the relight paste-back is the template's uv map (blue = 1), read by the server.
+ */
+async function runApply(job, dir, setStop) {
+  const { template, design } = job.input;
+  if (!template?.image || !template?.light || !template?.uv || !design) throw new Error("Job apply thiếu template hoặc design");
+  const tpl = join(dir, "t.png");
+  await download(template.image, tpl);
+  await download(template.light, join(dir, "t_light.png"));
+  await download(template.uv, join(dir, "t_uv.png"));
+  const des = join(dir, "design.png");
+  await download(design, des);
+  const out = join(dir, "out");
+  const run = blender(["-P", join(SCRIPTS, "ap_design_bl.py"), "--", tpl, out, des]);
+  setStop(run.stop);
+  const tail = await run.done;
+  const pic = join(out, "design__t.png");
+  if (!existsSync(pic)) throw Object.assign(new Error("Blender không ra ảnh dán design"), { log: tail });
+  return { result: { files: { image: await upload(job.id, pic, "apply.png") } }, log: tail.slice(-3000) };
+}
+
 /** kind "scene": the studio's .blend (cloth frozen) + the light .glb for the web viewer + the blanket's box. */
 async function runScene(job, dir, setStop) {
   const c = job.input.studio.config ?? {};
@@ -220,8 +249,9 @@ async function work(job) {
   }, 60_000);
   const killer = setTimeout(() => stop(), TIMEOUT);
   try {
-    if (job.kind !== "template" && job.kind !== "scene") throw new Error(`Worker chưa làm kind ${job.kind}`);
-    const out = await (job.kind === "scene" ? runScene : runTemplate)(job, dir, (f) => (stop = f));
+    const runner = { template: runTemplate, scene: runScene, apply: runApply }[job.kind];
+    if (!runner) throw new Error(`Worker chưa làm kind ${job.kind}`);
+    const out = await runner(job, dir, (f) => (stop = f));
     if (cancelled) return;
     await api(`jobs/${job.id}/done`, { worker: NAME, result: out.result, log: out.log });
     log("xong", job.id);
@@ -252,7 +282,7 @@ async function main() {
       continue;
     }
     try {
-      job = (await api("claim", { worker: NAME, kinds: ["template", "scene"], lease_seconds: LEASE }))?.job ?? null;
+      job = (await api("claim", { worker: NAME, kinds: ["template", "scene", "apply"], lease_seconds: LEASE }))?.job ?? null;
       if (job) {
         log("nhận", job.id, job.kind, basename(job.input?.shot?.name ?? ""));
         await work(job);

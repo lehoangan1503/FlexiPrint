@@ -640,7 +640,7 @@ export function BaseProductView({ baseId }: { baseId: string }) {
 
           <div className="lg:col-span-2">
             <Section title="Studio 3D">
-              <BaseStudioSection baseId={detail.base.id} />
+              <BaseStudioSection baseId={detail.base.id} products={detail.uses.map((u) => ({ id: u.id, name: u.name }))} onMockup={() => void load()} />
             </Section>
           </div>
 

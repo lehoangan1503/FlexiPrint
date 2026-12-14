@@ -22,5 +22,8 @@ export const studioApi = {
   saveShot: (studioId: string, body: { name: string; camera: CtStudioCamera; seed?: number }) =>
     call<{ shot: CtStudioShot }>(`studios/${studioId}/shots`, json("POST", body)).then((r) => r.shot),
   deleteShot: (studioId: string, shotId: string) => call<void>(`studios/${studioId}/shots/${shotId}`, { method: "DELETE" }),
+  mockup: (studioId: string, shotId: string, body: { product_id: string; relight: boolean }) =>
+    call<{ job: CtRenderJob }>(`studios/${studioId}/shots/${shotId}/mockup`, json("POST", body)).then((r) => r.job),
+  jobs: (shotId: string) => call<{ jobs: CtRenderJob[] }>(`render-jobs?shot=${shotId}`).then((r) => r.jobs),
   renderShot: (studioId: string, shotId: string) => call<{ job: CtRenderJob }>(`studios/${studioId}/shots/${shotId}/render`, json("POST", {})).then((r) => r.job),
 };

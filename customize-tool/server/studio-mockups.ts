@@ -1,0 +1,161 @@
+/**
+ * Studio 3D mockups (plan docs/plan/2026-12-14_studio-3d.md step 5, asked 2026-12-14): a product's design laid on a
+ * saved shot's Blender template by the render machine (job kind "apply", blender_mockup's ap_design_bl.py — no path
+ * tracing, the print face keeps the design exactly), then optionally "làm lại ánh sáng GPT" HERE on the Flexi server
+ * (chúa thượng 2026-12-14): gpt-image redraws the whole picture as a photo, and the Blender print face is pasted back
+ * over it with the photo's broad light carried across (blender_mockup docs/memory/2026-12-13-giu-design.md, way B:
+ * detail SSIM 0.93–0.94, ΔE 8–14, no drift). The print face mask is the template's uv map (blue = 1 on the face).
+ *
+ * Both pictures are added to the product as mockups ("Studio 3D · <shot>", "… · ánh sáng GPT"), beside the AI ones
+ * (chúa thượng 2026-12-14: added, not replacing) — so the base page's Mockups list shows them too.
+ *
+ *   POST studios/:id/shots/:shot/mockup  { product_id, relight? } → { job }   (MCP studio_mockup — same function)
+ *   GET  render-jobs?shot=…              the shot's jobs; an apply job's result: { files: {image}, mockup, relight }
+ */
+
+import sharp from "sharp";
+import { NextResponse } from "next/server";
+import { CT_TABLES } from "../config";
+import type { CtProduct } from "../types";
+import type { CtRenderJob, CtStudioShot } from "../types/studio";
+import { CT_IMAGE_MODEL } from "../lib/image-models";
+import { isAdmin } from "./ai-styles";
+import { fetchImage } from "./char/files";
+import { insertAssetAs } from "./handlers";
+import { drawImage } from "./pack-images";
+import { ctUpload } from "./storage";
+import { ctServiceClient, type CtSession } from "./supabase";
+
+const DESIGN_SIDE = 2048;
+
+export const RELIGHT_PROMPT =
+  "This is a 3D render of a room with a printed blanket. Turn it into a real professional interior photograph: natural soft daylight, realistic fabric texture, materials and soft shadows. " +
+  "Keep the exact same framing, camera angle, furniture and the blanket's shape and position. Do not redraw, change, move or recolour the printed design on the blanket.";
+
+function jsonError(message: string, status: number): NextResponse {
+  return NextResponse.json({ error: message }, { status });
+}
+
+/** Queue a design on a shot: the product's artwork rendered here, uploaded, then the render machine lays it on. */
+export async function studioMockup(s: CtSession, studioId: string, shotId: string, raw: unknown): Promise<NextResponse> {
+  const b = raw && typeof raw === "object" ? (raw as Record<string, unknown>) : {};
+  const productId = typeof b.product_id === "string" ? b.product_id : "";
+  if (!/^[0-9a-f-]{36}$/i.test(productId)) return jsonError("Thiếu product_id", 400);
+  const relight = b.relight === true;
+  const { data: shot } = await s.supabase.from(CT_TABLES.studioShots).select("*").eq("id", shotId).eq("studio_id", studioId).maybeSingle<CtStudioShot>();
+  if (!shot) return jsonError("Không tìm thấy góc máy", 404);
+  const t = shot.template;
+  if (shot.status !== "ready" || !t.image || !t.light || !t.uv) return jsonError("Góc này chưa có khung mẫu — bấm Dựng khung mẫu trước", 409);
+  const { data: product } = await s.supabase.from(CT_TABLES.products).select("*").eq("id", productId).maybeSingle<CtProduct>();
+  if (!product || (product.user_id !== s.user.id && !(await isAdmin(s)))) return jsonError("Không có quyền sửa sản phẩm này", 403);
+  if ((product.kind ?? "artwork") !== "product") return jsonError("Đây là artwork — mockup làm trên sản phẩm", 400);
+
+  const { loadArtwork, renderArtwork } = await import("./print-render");
+  const bundle = await loadArtwork(s.supabase, productId);
+  if (!bundle) return jsonError("Không đọc được thiết kế của sản phẩm", 404);
+  const { normalizeProductConfig } = await import("../lib/design");
+  const side = Math.min(DESIGN_SIDE, Math.max(bundle.spec?.width ?? 2000, bundle.spec?.height ?? 2000));
+  let design: Buffer;
+  try {
+    design = await renderArtwork(bundle, normalizeProductConfig(product.config).samples, side, "print", { withMain: true });
+  } catch (e) {
+    return jsonError(`Không vẽ được thiết kế: ${e instanceof Error ? e.message : e}`, 500);
+  }
+  // The print sheet's empty margin stays white on the blanket (the template's face is white).
+  design = await sharp(design).flatten({ background: "#ffffff" }).png().toBuffer();
+  // A template whose uv runs mirrored (studio_room.py bed, measured 2026-12-14: text came out back to front) gets
+  // the design mirrored first, so the print reads the right way round.
+  const mirrored = await uvMirrored(await fetchImage(t.uv)).catch(() => false);
+  if (mirrored) design = await sharp(design).flop().png().toBuffer();
+  const designUrl = await ctUpload(`studios/${studioId}/${shotId}/designs/${productId}-${Date.now()}.png`, design, "image/png");
+  const input = { template: { image: t.image, light: t.light, uv: t.uv }, design: designUrl, product_id: productId, product_name: product.name, shot_name: shot.name, mirrored, aspect: shot.camera.aspect, relight };
+  const { data: job, error } = await s.supabase.from(CT_TABLES.renderJobs).insert({ user_id: s.user.id, kind: "apply", studio_id: studioId, shot_id: shotId, input }).select("*").single<CtRenderJob>();
+  if (error) return jsonError(error.message, 500);
+  return NextResponse.json({ job }, { status: 201 });
+}
+
+/**
+ * Does the template's uv map show the print face mirrored? Seen from the front, u grows to the right and v (Blender,
+ * from the bottom) grows UP the picture: du/dx · dv/dy − du/dy · dv/dx < 0 in image rows. Mostly > 0 → mirrored.
+ */
+export async function uvMirrored(uvPng: Buffer): Promise<boolean> {
+  const { data, info } = await sharp(uvPng).resize(240, 240, { fit: "inside", kernel: "nearest" }).removeAlpha().raw().toBuffer({ resolveWithObject: true });
+  const W = info.width;
+  const H = info.height;
+  const at = (x: number, y: number, c: number) => data[(y * W + x) * 3 + c] / 255;
+  let pos = 0;
+  let neg = 0;
+  for (let y = 1; y < H - 1; y++)
+    for (let x = 1; x < W - 1; x++) {
+      if (at(x, y, 2) < 0.5 || at(x + 1, y, 2) < 0.5 || at(x, y + 1, 2) < 0.5 || at(x - 1, y, 2) < 0.5 || at(x, y - 1, 2) < 0.5) continue;
+      const ux = at(x + 1, y, 0) - at(x - 1, y, 0);
+      const uy = at(x, y + 1, 0) - at(x, y - 1, 0);
+      const vx = at(x + 1, y, 1) - at(x - 1, y, 1);
+      const vy = at(x, y + 1, 1) - at(x, y - 1, 1);
+      const det = ux * vy - uy * vx;
+      if (det > 0) pos++;
+      else if (det < 0) neg++;
+    }
+  return pos > neg;
+}
+
+type Db = NonNullable<ReturnType<typeof ctServiceClient>>;
+
+async function patchResult(db: Db, id: string, patch: Record<string, unknown>): Promise<void> {
+  const { data } = await db.from(CT_TABLES.renderJobs).select("result").eq("id", id).maybeSingle<{ result: Record<string, unknown> }>();
+  await db.from(CT_TABLES.renderJobs).update({ result: { ...(data?.result ?? {}), ...patch } }).eq("id", id);
+}
+
+/**
+ * After the worker's "done" of an apply job (render-jobs.ts workerDone, not awaited): the picture → product mockup;
+ * relight asked → gpt-image + paste-back → a second mockup. Progress in the job's result (mockup, relight).
+ */
+export async function finishApply(db: Db, job: CtRenderJob, image: string): Promise<void> {
+  const inp = job.input as { product_id?: string; shot_name?: string; aspect?: number; relight?: boolean; template?: { uv?: string } };
+  const userId = job.user_id;
+  if (!inp.product_id || !userId) return;
+  const name = `Studio 3D · ${inp.shot_name ?? "góc"}`;
+  try {
+    const blender = await fetchImage(image);
+    const a = await insertAssetAs(db, userId, { productId: inp.product_id, role: "mockup", parentId: null, generationId: null, name, data: blender, meta: {} });
+    await patchResult(db, job.id, { mockup: a.url, relight: inp.relight ? "running" : null });
+    if (!inp.relight || !inp.template?.uv) return;
+    const lit = await relight(blender, await fetchImage(inp.template.uv), inp.aspect ?? 0.8);
+    const b = await insertAssetAs(db, userId, { productId: inp.product_id, role: "mockup", parentId: null, generationId: null, name: `${name} · ánh sáng GPT`, data: lit.picture, meta: {} });
+    await patchResult(db, job.id, { relight: "done", relight_url: b.url, relight_raw: lit.rawUrl });
+  } catch (e) {
+    await patchResult(db, job.id, { relight: inp.relight ? `failed: ${e instanceof Error ? e.message : e}` : null, error: e instanceof Error ? e.message : String(e) });
+  }
+}
+
+/**
+ * gpt-image redraws the Blender picture as a photo; the Blender print face goes back over it (way B): face × the
+ * ratio of the two pictures' broad light (Gaussian σ = long side / 120, kept in 0.5–1.2), soft 1 px edge.
+ */
+export async function relight(blender: Buffer, uvPng: Buffer, aspect: number): Promise<{ picture: Buffer; rawUrl: string }> {
+  const meta = await sharp(blender).metadata();
+  const W = meta.width ?? 960;
+  const H = meta.height ?? 1200;
+  const ratio = `${Math.round(aspect * 1000)}:1000`;
+  const dataUrl = `data:image/png;base64,${blender.toString("base64")}`;
+  const gpt = await drawImage(CT_IMAGE_MODEL, RELIGHT_PROMPT, [dataUrl], ratio);
+  const rawUrl = await ctUpload(`studios/relight/${Date.now()}-${Math.random().toString(36).slice(2, 8)}.png`, gpt.data, "image/png");
+  const rgb = (buf: Buffer) => sharp(buf).resize(W, H, { fit: "fill", kernel: "lanczos3" }).removeAlpha().toColourspace("srgb").raw().toBuffer();
+  const [g, bl] = await Promise.all([rgb(gpt.data), rgb(blender)]);
+  const sigma = Math.max(W, H) / 120;
+  const blur = (buf: Buffer) => sharp(buf, { raw: { width: W, height: H, channels: 3 } }).blur(sigma).raw().toBuffer();
+  const [gg, bb] = await Promise.all([blur(g), blur(bl)]);
+  const face = await sharp(uvPng).resize(W, H, { fit: "fill", kernel: "nearest" }).extractChannel(2).raw({ depth: "uchar" }).toBuffer();
+  for (let i = 0; i < face.length; i++) face[i] = face[i] > 127 ? 255 : 0;
+  const soft = await sharp(face, { raw: { width: W, height: H, channels: 1 } }).blur(1).raw().toBuffer();
+  const out = Buffer.alloc(W * H * 3);
+  for (let p = 0; p < W * H; p++) {
+    const m = soft[p] / 255;
+    for (let c = 0; c < 3; c++) {
+      const i = p * 3 + c;
+      const r = Math.min(1.2, Math.max(0.5, (gg[i] + 1) / (bb[i] + 1)));
+      out[i] = Math.max(0, Math.min(255, Math.round(g[i] * (1 - m) + bl[i] * r * m)));
+    }
+  }
+  return { picture: await sharp(out, { raw: { width: W, height: H, channels: 3 } }).jpeg({ quality: 92 }).toBuffer(), rawUrl };
+}

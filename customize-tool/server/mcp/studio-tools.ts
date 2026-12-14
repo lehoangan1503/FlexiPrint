@@ -112,6 +112,14 @@ export const CT_MCP_STUDIO_TOOLS: CtMcpTool[] = [
     run: async (ctx, args) => json(await answer(await studios.deleteShot(await session(ctx, args), idOf(args, "studio_id"), idOf(args, "shot_id")))),
   },
   {
+    name: "build_studio_scene",
+    description:
+      "Build a studio's scene on the render machine from its config (place, size, fabric, bedstyle, seed = config.glb_seed or the first of config.seeds): the .blend for renders + the light .glb the web viewer shows. Done → the studio has blend_url, glb_url and config.blanket (centre + size, Blender metres). Run it once after create_studio or after changing the config; ~1–2 min: wait_render_job.",
+    inputSchema: { type: "object", properties: { ...OPT_TASK_ARG, ...STUDIO_ARG }, required: ["studio_id"] },
+    callers: ["agent", "user"],
+    run: async (ctx, args) => json(await answer(await renderJobs.buildStudioScene(await session(ctx, args), idOf(args, "studio_id")))),
+  },
+  {
     name: "render_studio_shot",
     description:
       "Queue the Blender template of a saved shot on the render machine (next-pc-02): the scene with the print face blank + its light and uv maps, rendered once, then every design is laid on it. Answers the job; an already queued one is given back instead of a second. The machine being off just leaves it waiting. A template takes minutes: wait_render_job.",

@@ -125,6 +125,9 @@ flexiprint_save_files (urls → a folder).
 - Render queue (since 2026-12-14): render_studio_shot {studio_id, shot_id} queues the shot's Blender template on the
   render machine (next-pc-02, one heavy job at a time; machine off = the job waits) → wait_render_job / get_render_job
   / list_render_jobs / cancel_render_job. Done → the shot is "ready" and its template files are on get_studio.
+  build_studio_scene {studio_id} builds the studio's .blend + light .glb (web viewer) from its config; do it once
+  after create_studio. Web: the product base page → "Studio 3D" — orbit the room, "Lưu góc" = save_studio_shot.
+  Camera numbers are BLENDER coordinates (Z up, metres); the viewer converts from glTF (Y up) itself.
   Laying designs, relight and camera moves for video come next (not yet).
 
 ## Every editor button has a tool (asked 2026-11-24)

@@ -360,6 +360,7 @@ async function route(req: NextRequest, path: string[]): Promise<NextResponse> {
     if (sub === "shots" && !path[3] && method === "POST") return studios.createShot(session, id, await readJson<unknown>(req));
     if (sub === "shots" && path[3] && UUID.test(path[3]) && !path[4] && method === "PATCH") return studios.updateShot(session, id, path[3], await readJson<unknown>(req));
     if (sub === "shots" && path[3] && UUID.test(path[3]) && !path[4] && method === "DELETE") return studios.deleteShot(session, id, path[3]);
+    if (sub === "build" && !path[3] && method === "POST") return renderJobs.buildStudioScene(session, id);
     if (sub === "shots" && path[3] && UUID.test(path[3]) && path[4] === "render" && !path[5] && method === "POST") return renderJobs.renderShot(session, id, path[3]);
   }
   if (head === "render-jobs" && !id && method === "GET") {

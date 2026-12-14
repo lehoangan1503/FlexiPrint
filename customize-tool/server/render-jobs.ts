@@ -5,6 +5,8 @@
  *
  * Editor side (signed-in session; MCP studio-tools.ts calls the same functions):
  *   POST   studios/:id/shots/:shot/render   → { job }   the shot's Blender template (refused while one is queued)
+ *   POST   studios/:id/build               → { job }   kind "scene": the studio's .blend + light .glb for the web viewer
+ *                                          (from its config; done → blend_url, glb_url, config.blanket set)
  *   GET    render-jobs?shot=&status=        → { jobs }  latest 50
  *   GET    render-jobs/:id                  → { job }
  *   POST   render-jobs/:id/cancel           → { job }   a pending / running job stops (the worker drops it at its next beat)
@@ -24,7 +26,7 @@ import type { CtRenderJob, CtRenderJobKind, CtStudio, CtStudioShot } from "../ty
 import { r2Configured, r2Put, r2PublicUrl } from "./r2";
 import { ctServiceClient, type CtSession } from "./supabase";
 
-const KINDS: CtRenderJobKind[] = ["template", "apply", "video"];
+const KINDS: CtRenderJobKind[] = ["template", "apply", "video", "scene"];
 const OPEN = ["pending", "running"];
 const MAX_FILE = 200 * 1024 * 1024;
 const NAME = /^[a-z0-9][a-z0-9._-]{0,80}$/i;
@@ -59,6 +61,19 @@ export async function renderShot(s: CtSession, studioId: string, shotId: string)
     .single<CtRenderJob>();
   if (error) return jsonError(error.message, 500);
   await s.supabase.from(CT_TABLES.studioShots).update({ status: "pending", error: null }).eq("id", shotId);
+  return NextResponse.json({ job, queued: true }, { status: 201 });
+}
+
+/** Queue the studio's scene build (.blend + .glb). An open one is answered as is. */
+export async function buildStudioScene(s: CtSession, studioId: string): Promise<NextResponse> {
+  const { data: studio } = await s.supabase.from(CT_TABLES.studios).select("*").eq("id", studioId).maybeSingle<CtStudio>();
+  if (!studio) return jsonError("Không tìm thấy studio", 404);
+  const { data: open } = await s.supabase.from(CT_TABLES.renderJobs).select("*").eq("studio_id", studioId).eq("kind", "scene").in("status", OPEN).limit(1).maybeSingle<CtRenderJob>();
+  if (open) return NextResponse.json({ job: open, queued: false });
+  const seed = studio.config.glb_seed ?? studio.config.seeds?.[0] ?? 1;
+  const input = { studio: { id: studio.id, name: studio.name, kind: studio.kind, config: studio.config }, seed };
+  const { data: job, error } = await s.supabase.from(CT_TABLES.renderJobs).insert({ user_id: s.user.id, kind: "scene", studio_id: studioId, input }).select("*").single<CtRenderJob>();
+  if (error) return jsonError(error.message, 500);
   return NextResponse.json({ job, queued: true }, { status: 201 });
 }
 
@@ -190,6 +205,12 @@ export function workerDone(authorization: string | null, id: string, raw: unknow
     if (job.shot_id && job.kind === "template") {
       const files = obj(result.files);
       await db.from(CT_TABLES.studioShots).update({ status: "ready", template: files, error: null }).eq("id", job.shot_id);
+    }
+    if (job.studio_id && job.kind === "scene") {
+      const files = obj(result.files);
+      const { data: st } = await db.from(CT_TABLES.studios).select("config").eq("id", job.studio_id).maybeSingle<{ config: Record<string, unknown> }>();
+      const config = { ...(st?.config ?? {}), ...(result.blanket ? { blanket: result.blanket } : {}), glb_seed: Number(obj(job.input).seed ?? 1) };
+      await db.from(CT_TABLES.studios).update({ blend_url: files.blend ?? null, glb_url: files.glb ?? null, config }).eq("id", job.studio_id);
     }
     return NextResponse.json({ ok: true });
   });

@@ -53,6 +53,10 @@ function normalizeConfig(raw: unknown): CtStudioConfig {
   }
   const notes = text(c.notes, 2000);
   if (notes) out.notes = notes;
+  const bl = obj(c.blanket);
+  const nums = (v: unknown) => Array.isArray(v) && v.length === 3 && v.every((n) => typeof n === "number" && Number.isFinite(n) && Math.abs(n) < 1000);
+  if (nums(bl.center) && nums(bl.size)) out.blanket = { center: bl.center as [number, number, number], size: bl.size as [number, number, number] };
+  if (typeof c.glb_seed === "number" && Number.isInteger(c.glb_seed)) out.glb_seed = c.glb_seed;
   if (Array.isArray(c.seeds)) {
     const seeds = [...new Set(c.seeds.map(Number).filter((n) => Number.isInteger(n) && n >= 0 && n < 2 ** 31))].slice(0, 100);
     if (seeds.length) out.seeds = seeds;

@@ -12,6 +12,10 @@ export interface CtStudioConfig {
   /** Cloth simulation seeds offered for shots. */
   seeds?: number[];
   notes?: string;
+  /** The blanket's box in BLENDER coordinates (Z up), from the GLB export — the viewer aims at its centre. */
+  blanket?: { center: [number, number, number]; size: [number, number, number] };
+  /** Seed the .blend / .glb were made with (the viewer shows that cloth fold). */
+  glb_seed?: number;
 }
 
 export interface CtStudio {
@@ -61,7 +65,7 @@ export interface CtStudioDetail {
   bases: Array<{ id: string; name: string }>;
 }
 
-export type CtRenderJobKind = "template" | "apply" | "video";
+export type CtRenderJobKind = "template" | "apply" | "video" | "scene";
 export type CtRenderJobStatus = "pending" | "running" | "done" | "failed" | "cancelled";
 
 /** A Blender job for the render machine (migration 046, server/render-jobs.ts). */

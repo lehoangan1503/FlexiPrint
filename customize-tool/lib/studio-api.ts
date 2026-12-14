@@ -1,0 +1,26 @@
+/** Browser client for Studio 3D (server/studios.ts, server/render-jobs.ts). */
+
+import { CT_CONFIG } from "../config";
+import type { CtRenderJob, CtStudio, CtStudioCamera, CtStudioConfig, CtStudioDetail, CtStudioKind, CtStudioShot } from "../types/studio";
+
+async function call<T>(path: string, init?: RequestInit): Promise<T> {
+  const res = await fetch(`${CT_CONFIG.apiBase}/${path}`, init);
+  if (res.status === 204) return undefined as T;
+  const body = (await res.json().catch(() => ({ error: `HTTP ${res.status}` }))) as T & { error?: string };
+  if (!res.ok) throw new Error(body.error ?? `HTTP ${res.status}`);
+  return body;
+}
+
+const json = (method: string, body: unknown): RequestInit => ({ method, headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
+
+export const studioApi = {
+  list: (baseId?: string) => call<{ studios: CtStudio[] }>(`studios${baseId ? `?base=${baseId}` : ""}`).then((r) => r.studios),
+  get: (id: string) => call<CtStudioDetail>(`studios/${id}`),
+  create: (body: { name: string; kind?: CtStudioKind; config?: CtStudioConfig }) => call<{ studio: CtStudio }>("studios", json("POST", body)).then((r) => r.studio),
+  build: (id: string) => call<{ job: CtRenderJob }>(`studios/${id}/build`, json("POST", {})).then((r) => r.job),
+  setBaseStudios: (baseId: string, ids: string[]) => call<{ studios: CtStudio[] }>(`base-products/${baseId}/studios`, json("PUT", { studio_ids: ids })).then((r) => r.studios),
+  saveShot: (studioId: string, body: { name: string; camera: CtStudioCamera; seed?: number }) =>
+    call<{ shot: CtStudioShot }>(`studios/${studioId}/shots`, json("POST", body)).then((r) => r.shot),
+  deleteShot: (studioId: string, shotId: string) => call<void>(`studios/${studioId}/shots/${shotId}`, { method: "DELETE" }),
+  renderShot: (studioId: string, shotId: string) => call<{ job: CtRenderJob }>(`studios/${studioId}/shots/${shotId}/render`, json("POST", {})).then((r) => r.job),
+};

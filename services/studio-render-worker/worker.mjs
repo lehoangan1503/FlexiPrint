@@ -9,7 +9,8 @@
  * worker yields to it: before each claim it asks that worker's GET /health and waits while it says busy. It also
  * holds a lock file (GPU_LOCK) while Blender runs, which any other GPU job on the machine can honour.
  *
- * Job kinds handled now: template (a shot's Blender template). Others are left in the queue.
+ * Job kinds handled now: template (a shot's Blender template), scene (the studio's .blend + light .glb for the web
+ * viewer: studio_room.py --save-blend, then export_glb.py beside this file). Others are left in the queue.
  *
  * Config (env, or worker.env next to this file — KEY=VALUE lines):
  *   FLEXI_URL            https://flexi2.next.lc
@@ -131,7 +132,8 @@ async function upload(jobId, path, name) {
   const form = new FormData();
   form.set("worker", NAME);
   form.set("name", name);
-  form.set("file", new Blob([await readFile(path)], { type: name.endsWith(".png") ? "image/png" : "application/octet-stream" }), name);
+  const type = name.endsWith(".png") ? "image/png" : name.endsWith(".glb") ? "model/gltf-binary" : "application/octet-stream";
+  form.set("file", new Blob([await readFile(path)], { type }), name);
   return (await api(`jobs/${jobId}/files`, form)).url;
 }
 
@@ -174,6 +176,31 @@ async function runTemplate(job, dir, setStop) {
   return { result: { files }, log: tail };
 }
 
+/** kind "scene": the studio's .blend (cloth frozen) + the light .glb for the web viewer + the blanket's box. */
+async function runScene(job, dir, setStop) {
+  const c = job.input.studio.config ?? {};
+  const blend = join(dir, "studio.blend");
+  const white = join(SCRIPTS, "..", "assets", "white.png");
+  const a = blender([
+    "-P", join(SCRIPTS, "studio_room.py"), "--",
+    "--place", c.place ?? "bed", "--size", c.size ?? "60x80", "--fabric", c.fabric ?? "sherpa", "--bedstyle", c.bedstyle ?? "auto",
+    "--seed", String(job.input.seed ?? 1), "--jitter", "0", "--print", white, "--out", join(dir, "t.png"), "--save-blend", blend,
+  ]);
+  setStop(a.stop);
+  const tail1 = await a.done;
+  if (!existsSync(blend)) throw Object.assign(new Error("Blender không ra file .blend"), { log: tail1 });
+  const glb = join(dir, "studio.glb");
+  let info = null;
+  const b = blender([blend, "-P", join(HERE, "export_glb.py"), "--", glb, "--tex", "512"].filter(Boolean), (line) => {
+    if (line.startsWith("STUDIO_JSON ")) info = JSON.parse(line.slice(12));
+  });
+  setStop(b.stop);
+  const tail2 = await b.done;
+  if (!existsSync(glb)) throw Object.assign(new Error("Blender không ra file .glb"), { log: tail2 });
+  const files = { blend: await upload(job.id, blend, "studio.blend"), glb: await upload(job.id, glb, "studio.glb") };
+  return { result: { files, blanket: info?.blanket ?? null, glb_bytes: info?.glb_bytes ?? null }, log: `${tail1.slice(-3000)}\n---\n${tail2.slice(-3000)}` };
+}
+
 async function work(job) {
   const dir = join(WORK, job.id);
   await mkdir(dir, { recursive: true });
@@ -193,8 +220,8 @@ async function work(job) {
   }, 60_000);
   const killer = setTimeout(() => stop(), TIMEOUT);
   try {
-    if (job.kind !== "template") throw new Error(`Worker chưa làm kind ${job.kind}`);
-    const out = await runTemplate(job, dir, (f) => (stop = f));
+    if (job.kind !== "template" && job.kind !== "scene") throw new Error(`Worker chưa làm kind ${job.kind}`);
+    const out = await (job.kind === "scene" ? runScene : runTemplate)(job, dir, (f) => (stop = f));
     if (cancelled) return;
     await api(`jobs/${job.id}/done`, { worker: NAME, result: out.result, log: out.log });
     log("xong", job.id);
@@ -225,7 +252,7 @@ async function main() {
       continue;
     }
     try {
-      job = (await api("claim", { worker: NAME, kinds: ["template"], lease_seconds: LEASE }))?.job ?? null;
+      job = (await api("claim", { worker: NAME, kinds: ["template", "scene"], lease_seconds: LEASE }))?.job ?? null;
       if (job) {
         log("nhận", job.id, job.kind, basename(job.input?.shot?.name ?? ""));
         await work(job);

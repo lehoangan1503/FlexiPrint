@@ -33,6 +33,7 @@ import { PrintSheet } from "../print/print-sheet";
 import { ctConfirm } from "../dialogs";
 import { BaseCutSection, BasePreviewSection } from "./base-cut-preview";
 import { BaseAssemblySection } from "./base-assembly-section";
+import { BaseStudioSection } from "./base-studio-section";
 import { BaseExtraPics, BaseMockupSection, MockupPics } from "./base-mockup-section";
 import { ZoomThumbs } from "../zoom-thumbs";
 import { CHECKER_STYLE, CtButton, CtField, CtInput, CtModal, CtSelect, CtTextarea, CtTooltipProvider, cx } from "../ui";
@@ -634,6 +635,12 @@ export function BaseProductView({ baseId }: { baseId: string }) {
 
             <Section title="Prompt mockup">
               <BaseMockupSection name={detail.base.name} cfg={cfg} template={template} onChange={(mockup) => patch({ mockup })} />
+            </Section>
+          </div>
+
+          <div className="lg:col-span-2">
+            <Section title="Studio 3D">
+              <BaseStudioSection baseId={detail.base.id} />
             </Section>
           </div>
 

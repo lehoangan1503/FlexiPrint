@@ -233,10 +233,10 @@ export function StudioTrials({ product, way, scenes = [], onAssets, flash }: { p
     const mine = jobs.filter((j) => j.shot_id === s.id).sort(newest);
     return (
       <div key={s.id} className="flex flex-col gap-3 rounded-xl border bg-muted/30 p-2.5 sm:flex-row">
-        <div className="w-40 shrink-0 sm:w-44">{card(s, own)}</div>
+        <div className="w-36 shrink-0">{card(s, own)}</div>
         <div className="min-w-0 flex-1">
           {mine.length ? (
-            <div className="grid gap-3 2xl:grid-cols-2">{mine.map(trialEl)}</div>
+            <div className="grid grid-cols-1 gap-3">{mine.map(trialEl)}</div>
           ) : (
             <p className="flex h-full items-center text-xs text-foreground/70">Chưa thử góc này — chọn rồi bấm «{withAi ? "Dựng 3D + AI" : "Dựng 3D"}».</p>
           )}
@@ -543,7 +543,7 @@ function Trial({ job, shot, ticked, onTick, onZoom, reload, onAssets, flash }: {
   );
 
   return (
-    <div className={cx("rounded-lg border-2 bg-background p-3", ticked ? "border-sky-600 dark:border-sky-400" : "border-border")}>
+    <div className={cx("min-w-0 rounded-lg border-2 bg-background p-3", ticked ? "border-sky-600 dark:border-sky-400" : "border-border")}>
       <div className="mb-2 flex items-center gap-2 text-xs">
         <input type="checkbox" checked={ticked} onChange={(e) => onTick(e.target.checked)} aria-label="Chọn ảnh thử này" className="h-4 w-4 shrink-0 accent-sky-600" />
         <span className="min-w-0 flex-1 truncate font-semibold">{shot ? `${shot.studio?.name ?? ""} · ${shot.name}` : inp.shot_name ?? "Góc"}</span>

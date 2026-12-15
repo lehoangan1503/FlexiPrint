@@ -168,7 +168,9 @@ async function runTemplate(job, dir, setStop) {
   const c = studio.config ?? {};
   const cam = shot.camera;
   const camFile = join(dir, "camera.json");
-  await writeFile(camFile, JSON.stringify({ name: cam.macro ? "table2_shot" : "shot", position: cam.position, target: cam.target, lens: cam.lens, aspect: cam.aspect, ...(cam.up ? { up: cam.up } : {}) }));
+  // studio_room.py names its files after the camera; "table2" in the name = bigger fleece grain (very close shot).
+  const camName = cam.macro ? "table2_shot" : "shot";
+  await writeFile(camFile, JSON.stringify({ name: camName, position: cam.position, target: cam.target, lens: cam.lens, aspect: cam.aspect, ...(cam.up ? { up: cam.up } : {}) }));
   // The template's print face is plain white; studio_room.py still wants a picture for it.
   const white = join(SCRIPTS, "..", "assets", "white.png");
   const args = [
@@ -190,7 +192,7 @@ async function runTemplate(job, dir, setStop) {
   setStop(run.stop);
   const tail = await run.done;
   const files = {};
-  for (const [key, file] of [["image", "t_shot.png"], ["light", "t_shot_light.png"], ["uv", "t_shot_uv.png"]]) {
+  for (const [key, file] of [["image", `t_${camName}.png`], ["light", `t_${camName}_light.png`], ["uv", `t_${camName}_uv.png`]]) {
     const p = join(dir, file);
     if (!existsSync(p)) throw Object.assign(new Error(`Blender không ra file ${file}`), { log: tail });
     files[key] = await upload(job.id, p, file);

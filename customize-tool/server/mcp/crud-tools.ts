@@ -233,6 +233,22 @@ export const CT_MCP_CRUD_TOOLS: CtMcpTool[] = [
     },
   },
   {
+    name: "list_ads_products",
+    description: "The products in the list's \"Chạy ads\" group (picked with update_product ads_pick), every store unless store is given: id, name, Shopify link.",
+    inputSchema: {
+      type: "object",
+      properties: { ...OPT_TASK_ARG, q: { type: "string", description: "Part of the name." }, store: { type: "string", description: "A store id; default every store." } },
+      required: [],
+    },
+    callers: ["agent", "user"],
+    run: async (ctx, args) => {
+      const s = await session(ctx, args);
+      const out = await answer(await listProducts(s, str(args.q).trim(), "product", str(args.store).trim() || "all", { limit: 1000, ads: true }));
+      const rows = (out.products as Array<{ id: string; name: string; shopify?: { url?: string } | null }>) ?? [];
+      return json({ total: out.total, products: rows.map((p) => ({ product_id: p.id, name: p.name, shopify: p.shopify?.url ?? null })) });
+    },
+  },
+  {
     name: "list_hearted_products",
     description: "The products (or artworks, kind \"artwork\") hearted by anyone — the list's \"Đã thả tim\" filter (default) — or only by the user with mine:true (\"Tôi thả tim\"), every store unless store is given: id, name, heart count, deployed or not.",
     inputSchema: {

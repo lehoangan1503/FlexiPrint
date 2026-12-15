@@ -99,6 +99,8 @@ export function CustomizeProductList({
   const [filter, setFilter] = useState<ProductFilter>("all");
   /** "Đã thả tim" is filtered by the server (the caller's hearts across every page, not only the loaded ones). */
   const hearted = filter === "hearted" ? "all" : filter === "my-hearted" ? "mine" : undefined;
+  /** "Chạy ads" is filtered by the server too (2026-12-15: on the loaded page only, older picks vanished). */
+  const ads = filter === "ads";
   // Only the products of the ticked people (asked 2026-11-20); none ticked = everyone. Since 2026-11-24 the people
   // come from the whole list in the DB and the ticks are kept in the DB (migration 038) — they were taken from the 100
   // loaded, so the filter vanished whenever those 100 were one person's, and ticks lived in one browser only.
@@ -258,7 +260,7 @@ export function CustomizeProductList({
     setLoading(true);
     try {
       const want = !q && restore.current ? Math.max(PAGE_SIZE, restore.current.n) : PAGE_SIZE;
-      const r = await ctApi.listProductsPage(q, kind, 0, want, "saved", hearted);
+      const r = await ctApi.listProductsPage(q, kind, 0, want, "saved", hearted, ads);
       if (seq !== reqSeq.current) return;
       setProducts(r.products);
       setPage({ total: r.total, more: r.more, next: r.next });
@@ -270,7 +272,7 @@ export function CustomizeProductList({
     } finally {
       if (seq === reqSeq.current) setLoading(false);
     }
-  }, [kind, hearted]);
+  }, [kind, hearted, ads]);
 
   /** Ticks / unticks people in "Người đăng": kept in the DB, then the list again from the server with the filter. */
   const saveOwners = async (next: string[]) => {
@@ -306,7 +308,7 @@ export function CustomizeProductList({
   const loadMore = async () => {
     setLoadingMore(true);
     try {
-      const r = await ctApi.listProductsPage(search.trim(), kind, page.next, PAGE_SIZE, "saved", hearted);
+      const r = await ctApi.listProductsPage(search.trim(), kind, page.next, PAGE_SIZE, "saved", hearted, ads);
       setProducts((cur) => {
         const seen = new Set(cur.map((x) => x.id));
         return [...cur, ...r.products.filter((x) => !seen.has(x.id))];

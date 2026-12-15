@@ -102,7 +102,7 @@ export async function listProducts(
   search: string,
   kind: CtProductKind | null = null,
   store: string | null = null,
-  page: { offset?: number; limit?: number; owners?: "saved" | string[]; hearted?: "all" | "mine" } = {},
+  page: { offset?: number; limit?: number; owners?: "saved" | string[]; hearted?: "all" | "mine"; ads?: boolean } = {},
 ): Promise<NextResponse> {
   // Paged (found 2026-11-23: a flat 200 cap hid every older product, with no way to reach them).
   const offset = Math.max(0, Math.floor(page.offset ?? 0) || 0);
@@ -137,6 +137,8 @@ export async function listProducts(
   if (kind) q = q.eq("kind", kind);
   if (storeId) q = q.eq("store_id", storeId);
   if (activeOwners.length) q = q.in("user_id", activeOwners);
+  // "Chạy ads" (fixed 2026-12-15): filtered in the DB — on the loaded 100 only, older picked products never showed.
+  if (page.ads) q = q.eq("config->>adsPick", "true");
   if (page.hearted === "mine") q = q.eq("ct_product_hearts.user_id", s.user.id);
   const { data, error, count } = await q.returns<Omit<CtProductListRow, "mockup_url">[]>();
   if (error) return jsonError(error.message, 500);

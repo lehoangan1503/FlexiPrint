@@ -163,7 +163,7 @@ What the web page does, a tool does — through the same handler, so the same ow
   pet or a drawn name in each photo zone — the options you name stay fixed; vary false = exactly yours). make_product_blank is
   for old products without a base only. A refused drawing handed to you (task kind "mockup"): get_task → retry_mockup.
 - Ads group ("Chạy ads" on the product list, asked 2026-12-03): the user's hand-picked DEPLOYED products to run ads on —
-  update_product ads_pick true / false (FlexiPrint only, nothing on Shopify). Only when the user names the products.
+  update_product ads_pick true / false (FlexiPrint only, nothing on Shopify). Only when the user names the products. list_ads_products = who is in the group.
 - Hearts ("♥" on each card + the "Đã thả tim" filter, asked 2026-12-04): every user hearts the products they like, any
   product, not only theirs — heart_product {product_id, on}; list_hearted_products = hearted by anyone ("Đã thả tim"), mine:true = only the user's ("Tôi thả tim"). Only when asked.
 - Deploy: set_preview_box (where the design sits on the preview photo, this product only), shopify_preview_links (a

@@ -433,6 +433,7 @@ async function route(req: NextRequest, path: string[]): Promise<NextResponse> {
           limit: sp.get("limit") ? Number(sp.get("limit")) : undefined,
           owners: ownersParam(sp.get("owners")),
           hearted: sp.get("hearted") === "mine" ? "mine" : sp.get("hearted") === "1" ? "all" : undefined,
+          ads: sp.get("ads") === "1",
         });
       }
       if (method === "POST") {

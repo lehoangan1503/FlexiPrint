@@ -201,9 +201,9 @@ export function StudioTrials({ product, way, scenes = [], onAssets, flash }: { p
             type="button"
             onClick={() => goTrials(s.id)}
             title="Tới ảnh thử của góc này"
-            className={cx("absolute bottom-9 left-1.5 rounded-full px-2 py-0.5 text-[11px] font-semibold text-white shadow", kept ? "bg-violet-700" : "bg-emerald-700")}
+            className={cx("absolute bottom-9 left-1.5 max-w-[calc(100%-0.75rem)] truncate whitespace-nowrap rounded-full px-2 py-0.5 text-[11px] font-semibold text-white shadow", kept ? "bg-violet-700" : "bg-emerald-700")}
           >
-            {kept ? "Đã vào mockup" : "Đã thử"} · {mine.length}
+            {kept ? "Có mockup" : "Đã thử"} · {mine.length}
           </button>
         )}
         <button type="button" onClick={() => zoomShot(s)} aria-label={`Xem lớn «${s.name}»`} title="Xem lớn" className="absolute right-1.5 top-1.5 flex h-7 w-7 items-center justify-center rounded-md bg-black/55 text-white hover:bg-black/75">

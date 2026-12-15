@@ -7,7 +7,7 @@
  *   POST   studios/:id/versions/:n/restore    → { studio }     that version becomes current; shots: its render kept → ready, else "new"
  *   POST   studios/upload                     multipart: file (.blend) | url, studio_id? (new version) | name (new studio),
  *                                             print_object?, print_material?, note? → { studio, job }   queues "import"
- *   POST   studios/design                     { description, model?, size?, fabric?, name? } → { studio, job }   the agent builds a new studio
+ *   POST   studios/design                     { description, model?, name? } → { studio, job }   the agent builds a new studio (any product)
  *   POST   studios/:id/redesign               { description, model? } → { job }   the agent edits the current version (in.blend)
  *
  * Every finished build (scene), import or agent run is a version (addVersion, called from render-jobs.ts workerDone).
@@ -23,8 +23,6 @@ const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const OPEN = ["pending", "running"];
 const MAX_BLEND = 400 * 1024 * 1024;
 const MODELS = CT_STUDIO_AGENT_MODELS.map((m) => m.value) as string[];
-const SIZES = ["60x80", "50x60", "30x40"];
-const FABRICS = ["sherpa", "fleece"];
 const NAME_PART = /^[A-Za-z0-9 _.\-]{1,63}$/;
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any -- a session or service Supabase client
@@ -177,17 +175,14 @@ export async function uploadBlend(s: CtSession, inp: UploadInput): Promise<NextR
 
 /* ------------------------------------------------------------------ the studio agent */
 
-function agentArgs(raw: unknown): { description: string; model: string; size: string; fabric: string } | string {
+/** The agent gets words + model only: product, size, place and light are in the description (asked 2026-12-16). */
+function agentArgs(raw: unknown): { description: string; model: string } | string {
   const b = obj(raw);
   const description = text(b.description, 4000);
-  if (description.length < 10) return "Cần mô tả cảnh muốn dựng (ít nhất vài chữ)";
+  if (description.length < 10) return "Cần mô tả sản phẩm và cảnh muốn dựng (ít nhất vài chữ)";
   const model = text(b.model, 20) || "opus";
   if (!MODELS.includes(model)) return `model phải là một trong: ${MODELS.join(", ")}`;
-  const size = text(b.size, 10) || "60x80";
-  if (!SIZES.includes(size)) return `size phải là ${SIZES.join(" | ")}`;
-  const fabric = text(b.fabric, 10) || "sherpa";
-  if (!FABRICS.includes(fabric)) return `fabric phải là ${FABRICS.join(" | ")}`;
-  return { description, model, size, fabric };
+  return { description, model };
 }
 
 /** POST studios/design — the agent builds a new studio from words (one try, ≤ 45 min, no automatic retry). */
@@ -197,7 +192,7 @@ export async function designStudio(s: CtSession, raw: unknown): Promise<NextResp
   const name = await freeName(s.supabase, text(obj(raw).name, 160) || `Agent dựng — ${a.description.replace(/\s+/g, " ").slice(0, 60)}`);
   const { data: studio, error } = await s.supabase
     .from(CT_TABLES.studios)
-    .insert({ user_id: s.user.id, name, kind: "room", config: { size: a.size, fabric: a.fabric, notes: a.description }, source: "agent" })
+    .insert({ user_id: s.user.id, name, kind: "room", config: { notes: a.description }, source: "agent" })
     .select("*")
     .single<CtStudio>();
   if (error) return jsonError(error.message, 500);
@@ -214,7 +209,7 @@ export async function redesignStudio(s: CtSession, studioId: string, raw: unknow
   if (!studio) return jsonError("Không tìm thấy studio", 404);
   if (!studio.blend_url) return jsonError("Studio chưa có file .blend để sửa — dựng hoặc nạp trước", 409);
   if (await openWork(s.supabase, studioId)) return jsonError("Studio đang có việc dựng / nạp chưa xong", 409);
-  const a = agentArgs({ size: studio.config.size, fabric: studio.config.fabric, ...b });
+  const a = agentArgs(b);
   if (typeof a === "string") return jsonError(a, 400);
   const input = { mode: "edit", ...a, name: studio.name, in_blend: studio.blend_url, from_version: studio.version, studio: { id: studio.id, name: studio.name, print_object: studio.print_object, print_material: studio.print_material } };
   const { data: job, error } = await s.supabase.from(CT_TABLES.renderJobs).insert({ user_id: s.user.id, kind: "design_studio", studio_id: studioId, input, max_attempts: 1 }).select("*").single<CtRenderJob>();
@@ -244,7 +239,7 @@ export async function finishStudioJob(db: Db, job: CtRenderJob, result: Record<s
     blanket: result.blanket ?? null,
     meta: agent
       ? { preview: files.preview, log: files.log, summary: text(result.summary, 4000), model: inp.model, model_id: result.model_id ?? null, description: inp.description, mode: inp.mode,
-          warnings: Array.isArray(result.warnings) ? result.warnings.slice(0, 20) : [], print_coverage: result.print_coverage ?? null, minutes: result.minutes ?? null, turns: result.turns ?? null }
+          warnings: Array.isArray(result.warnings) ? result.warnings.slice(0, 20) : [], print_coverage: result.print_coverage ?? null, product: text(result.product, 200) || null, print_size_m: Array.isArray(result.print_size_m) ? result.print_size_m : null, minutes: result.minutes ?? null, turns: result.turns ?? null }
       : {},
   });
   // The agent tells which mesh / material carries the print — the studio follows it.

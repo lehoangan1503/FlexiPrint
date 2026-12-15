@@ -324,7 +324,7 @@ export function StudiosView() {
                 <h3 className="text-sm font-semibold">{s.name}</h3>
                 <p className="text-xs text-foreground/80">
                   {s.source && s.source !== "script"
-                    ? `${s.source === "agent" ? "Agent dựng" : "File nạp"} · chăn ${s.config.size ?? "60x80"} · bản ${s.version}`
+                    ? `${s.source === "agent" ? "Agent dựng" : "File nạp"} · mặt in «${s.print_object ?? "?"}» · bản ${s.version}`
                     : null}
                 </p>
                 <p

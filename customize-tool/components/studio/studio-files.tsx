@@ -5,7 +5,8 @@
  * phiên bản trước, rồi agent trên next-pc-02"). Used by studios-page.tsx:
  *   NewStudioChoice  the "Studio mới" form: 1 «Mô tả để agent dựng» · 2 «Phòng mẫu có sẵn» (the parameter form) · 3 «Nạp file .blend»
  *   UploadForm       a .blend → new studio / next version (+ print face object / material)
- *   AgentForm        description + blanket size + fabric + model (opus | fable | sol | astra | swe-2)
+ *   AgentForm        description + model (opus | fable | sol | astra | swe-2) + name — any product: the description says
+ *                    what product, what size, where, what light (asked 2026-12-16: no fixed room / blanket fields)
  *   WorkCard         the open / last import or agent job: "agent đang dựng… n phút" + log tail, summary + preview
  *   VersionsCard     every version (n, source, who, when, note), «Quay về bản này»
  * Same API as the MCP tools upload_studio_blend, design_studio, redesign_studio, list_studio_versions, restore_studio_version.
@@ -37,23 +38,10 @@ export const SOURCE_LABEL: Record<CtStudioSource, string> = {
   upload: "nạp tay",
   agent: "agent dựng",
 };
-const SIZES = ["60x80", "50x60", "30x40"].map((v) => ({
-  value: v,
-  label: `Chăn ${v}`,
-}));
-const FABRICS = [
-  { value: "sherpa", label: "Sherpa" },
-  { value: "fleece", label: "Fleece" },
-];
 const MODELS = CT_STUDIO_AGENT_MODELS.map((m) => ({
   value: m.value as string,
   label: m.label + (m.value === "opus" ? " (mặc định)" : ""),
 }));
-const EXAMPLES = [
-  "Phòng ngủ Bắc Âu sáng, giường gỗ sồi, chăn trải chéo cuối giường, cây xanh góc phòng, nắng chiều qua cửa sổ",
-  "Phòng khách ấm, sofa vải xám, chăn vắt lưng sofa, đèn cây vàng, kệ sách phía sau",
-  "Hiên gỗ ngoài trời, ghế mây, chăn gập trên ghế, tách trà, ánh sáng buổi sáng dịu",
-];
 
 function Field({
   label,
@@ -99,7 +87,7 @@ export function NewStudioChoice({
     {
       v: "agent",
       title: "Mô tả để agent dựng",
-      hint: "Viết cảnh muốn có, AI dựng phòng trong Blender (thường 7–10 phút, tối đa 45).",
+      hint: "Viết sản phẩm và cảnh muốn có, AI dựng trong Blender (thường 7–10 phút, tối đa 45).",
       icon: <Bot className="h-4 w-4" />,
     },
     {
@@ -165,41 +153,25 @@ export function AgentForm({
 }) {
   const [description, setDescription] = useState("");
   const [model, setModel] = useState("opus");
-  const [size, setSize] = useState(studio?.config.size ?? "60x80");
-  const [fabric, setFabric] = useState(studio?.config.fabric ?? "sherpa");
   const [name, setName] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   return (
     <div className="flex flex-col gap-3">
-      <Field label={studio ? "Muốn sửa gì trong cảnh" : "Mô tả cảnh muốn dựng"}>
+      <Field label={studio ? "Muốn sửa gì trong cảnh" : "Mô tả sản phẩm và cảnh muốn dựng"}>
         <CtTextarea
           rows={4}
           value={description}
           onChange={(e) => setDescription(e.target.value)}
           placeholder={
             studio
-              ? "Vd. Đổi giường sang gỗ óc chó, thêm đèn ngủ bên trái, nắng dịu hơn"
-              : `Vd. ${EXAMPLES[0]}`
+              ? "Vd. Đổi ghế sang màu xanh rêu, thêm đèn bàn bên trái, nắng dịu hơn"
+              : "Nêu: sản phẩm gì (có hình in ở đâu), cỡ bao nhiêu, đặt ở đâu trong cảnh, ánh sáng thế nào. Vd. Gối tựa vuông 45 cm có hình in mặt trước, đặt trên ghế bành vải xám cạnh cửa sổ, nắng sáng dịu"
           }
           aria-label={studio ? "Muốn sửa gì" : "Mô tả cảnh"}
         />
       </Field>
-      {!studio && (
-        <div className="flex flex-wrap gap-1.5">
-          {EXAMPLES.map((x) => (
-            <button
-              key={x}
-              type="button"
-              onClick={() => setDescription(x)}
-              className="max-w-full truncate rounded-full border px-2.5 py-1 text-left text-xs text-foreground/85 hover:bg-accent"
-            >
-              {x.slice(0, 48)}…
-            </button>
-          ))}
-        </div>
-      )}
-      <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4">
+      <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
         <Field label="Model AI">
           <CtSelect<string>
             value={model}
@@ -210,22 +182,6 @@ export function AgentForm({
         </Field>
         {!studio && (
           <>
-            <Field label="Cỡ chăn">
-              <CtSelect<string>
-                value={size}
-                onChange={setSize}
-                ariaLabel="Cỡ chăn"
-                options={SIZES}
-              />
-            </Field>
-            <Field label="Chất vải">
-              <CtSelect<string>
-                value={fabric}
-                onChange={setFabric}
-                ariaLabel="Chất vải"
-                options={FABRICS}
-              />
-            </Field>
             <Field label="Tên studio (để trống = tự đặt)">
               <CtInput
                 value={name}
@@ -263,8 +219,6 @@ export function AgentForm({
                 const r = await studioApi.design({
                   description: description.trim(),
                   model,
-                  size,
-                  fabric,
                   name: name.trim() || undefined,
                 });
                 window.location.href = `/studios/${r.studio.id}`;

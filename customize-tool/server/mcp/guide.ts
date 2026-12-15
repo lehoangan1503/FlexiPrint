@@ -151,8 +151,10 @@ flexiprint_save_files (urls → a folder).
   (list_studio_versions; restore_studio_version {studio_id, n} goes back — shots keep the render made on that version,
   others go back to new). source script = built from parameters (build_studio_scene), upload = a .blend put in
   (upload_studio_blend {url, studio_id? | name, print_object?, print_material?}), agent = the studio agent built it:
-  design_studio {description, model?, size?, fabric?, name?} (new studio) / redesign_studio {studio_id, description,
-  model?} (next version of one). The agent only builds Blender scenes, takes up to ~45 min, one try; model = what the
+  design_studio {description, model?, name?} (new studio, ANY product: the description names the product, its size,
+  where it sits, the light — no fixed blanket fields) / redesign_studio {studio_id, description, model?} (next version).
+  The agent reports the print mesh / material; the studio follows it. Product page tries: list_render_jobs
+  {product_id}, adopt_studio_trial, dismiss_studio_trial, studio_relight_again; prompt: get_studio_relight_prompt. The agent only builds Blender scenes, takes up to ~45 min, one try; model = what the
   user names: opus (default) | fable | sol | astra | swe-2. A file studio (upload / agent) is not rebuilt from
   parameters. A studio used by a base: duplicate_studio first, then change the copy (unless told otherwise).
 - Studio 3D page (since 2026-12-15, menu "Studio 3D" = /studios): every studio has a short code — the user says "S7";

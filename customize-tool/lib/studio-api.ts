@@ -56,7 +56,7 @@ export const studioApi = {
   versions: (id: string) => call<{ versions: CtStudioVersion[] }>(`studios/${id}/versions`).then((r) => r.versions),
   restore: (id: string, n: number) => call<{ studio: CtStudio }>(`studios/${id}/versions/${n}/restore`, json("POST", {})).then((r) => r.studio),
   upload: (form: FormData) => call<{ studio: CtStudio; job: CtRenderJob }>("studios/upload", { method: "POST", body: form }),
-  design: (body: { description: string; model?: string; size?: string; fabric?: string; name?: string }) => call<{ studio: CtStudio; job: CtRenderJob }>("studios/design", json("POST", body)),
+  design: (body: { description: string; model?: string; name?: string }) => call<{ studio: CtStudio; job: CtRenderJob }>("studios/design", json("POST", body)),
   redesign: (id: string, body: { description: string; model?: string }) => call<{ job: CtRenderJob }>(`studios/${id}/redesign`, json("POST", body)).then((r) => r.job),
   renderShot: (studioId: string, shotId: string) => call<{ job: CtRenderJob }>(`studios/${studioId}/shots/${shotId}/render`, json("POST", {})).then((r) => r.job),
 };

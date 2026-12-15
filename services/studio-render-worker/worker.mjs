@@ -290,7 +290,7 @@ async function tailOf(path, lines = 40) {
 
 /**
  * kind "design_studio": the studio agent (blender_mockup, C:\studio-agent\run.cmd <jobdir>, contract studio-agent.md).
- * jobdir: in.json {mode new|edit, description, model, size, fabric, name, print_object, print_material} (+ in.blend for
+ * jobdir: in.json {mode new|edit, description, model, note} (+ in.blend for
  * edit) → out\result.json {ok, summary, cameras[{name, position, target, lens, aspect}], error?}, out\studio.blend,
  * out\preview.png, out\agent.log. One try (no retry when ok:false), ≤ AGENT_TIMEOUT; the GPU lock is held meanwhile.
  */
@@ -300,8 +300,7 @@ async function runDesign(job, dir, setStop) {
   const out = join(dir, "out");
   await mkdir(out, { recursive: true });
   await writeFile(join(dir, "in.json"), JSON.stringify({
-    mode: inp.mode, description: inp.description, model: inp.model, size: inp.size, fabric: inp.fabric, name: inp.name,
-    print_object: inp.studio?.print_object ?? "blanket", print_material: inp.studio?.print_material ?? "front", job_id: job.id,
+    mode: inp.mode, description: inp.description, model: inp.model, note: inp.note ?? "", job_id: job.id,
   }, null, 2));
   if (inp.mode === "edit") {
     if (!inp.in_blend) throw new Error("Sửa bằng mô tả cần file .blend hiện hành");
@@ -344,7 +343,7 @@ async function runDesign(job, dir, setStop) {
       files, summary: res.summary ?? "", cameras: Array.isArray(res.cameras) ? res.cameras : [],
       print_object: printObject, print_material: res.print_material || inp.studio?.print_material || "front",
       warnings: Array.isArray(res.warnings) ? res.warnings : [], print_coverage: res.print_coverage ?? null,
-      model_id: res.model ?? null, minutes: res.minutes ?? null, turns: res.turns ?? null,
+      product: res.product ?? null, print_size_m: Array.isArray(res.print_size_m) ? res.print_size_m : null, model_id: res.model ?? null, minutes: res.minutes ?? null, turns: res.turns ?? null,
       blanket: info?.blanket ?? null, glb_bytes: info?.glb_bytes ?? null, blend_bytes: statSync(blend).size, objects: info?.objects ?? null },
     log: `${logTail.slice(-6000)}\n---\n${tail.slice(-1500)}`,
   };

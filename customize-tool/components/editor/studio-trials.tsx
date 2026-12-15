@@ -440,7 +440,7 @@ function RenameBox({ name, onSave, onCancel }: { name: string; onSave: (n: strin
   );
 }
 
-/** Every ready shot of every studio, grouped by studio, filtered by place / size — a click pins it to the product. */
+/** Every ready shot of every studio in one grid like the base's (studio name as a label on the card) — a click pins it. */
 function AddShots({ taken, onPick }: { taken: string[]; onPick: (id: string) => void }) {
   const [all, setAll] = useState<ShotWithStudio[] | null>(null);
   const [place, setPlace] = useState("");
@@ -449,8 +449,6 @@ function AddShots({ taken, onPick }: { taken: string[]; onPick: (id: string) => 
   }, []);
   const places = useMemo(() => [...new Set((all ?? []).map((s) => s.studio?.config?.place ?? "").filter(Boolean))], [all]);
   const shown = (all ?? []).filter((s) => !taken.includes(s.id) && (!place || s.studio?.config?.place === place));
-  const groups = new Map<string, ShotWithStudio[]>();
-  for (const s of shown) groups.set(s.studio?.name ?? "Studio", [...(groups.get(s.studio?.name ?? "Studio") ?? []), s]);
   return (
     <div className="mt-2 rounded-md border p-2">
       <div className="mb-2 flex flex-wrap items-center gap-2 text-xs">
@@ -471,20 +469,19 @@ function AddShots({ taken, onPick }: { taken: string[]; onPick: (id: string) => 
       ) : shown.length === 0 ? (
         <p className="text-xs text-muted-foreground">Không còn góc nào khác.</p>
       ) : (
-        [...groups].map(([name, list]) => (
-          <div key={name} className="mb-2">
-            <div className="mb-1 text-xs text-muted-foreground">{name}</div>
-            <div className="grid grid-cols-4 gap-1.5 sm:grid-cols-6">
-              {list.map((s) => (
-                <button key={s.id} type="button" onClick={() => onPick(s.id)} className="overflow-hidden rounded border text-left hover:border-foreground/50" title={`Ghim «${s.name}»`}>
-                  {/* eslint-disable-next-line @next/next/no-img-element -- our R2 picture */}
-                  <img src={s.template.image} alt={s.name} className="aspect-[4/5] w-full object-cover" />
-                  <span className="block truncate px-1 py-0.5 text-[11px]">{s.name}</span>
-                </button>
-              ))}
-            </div>
-          </div>
-        ))
+        <div className={GRID}>
+          {shown.map((s) => (
+            <button key={s.id} type="button" onClick={() => onPick(s.id)} className="relative overflow-hidden rounded-lg border-2 border-transparent bg-background text-left ring-1 ring-border transition hover:ring-foreground/40" title={`Ghim «${s.name}» (${s.studio?.name ?? "Studio"})`}>
+              {/* eslint-disable-next-line @next/next/no-img-element -- our R2 picture */}
+              <img src={s.template.image} alt={s.name} className="aspect-[4/5] w-full object-cover" />
+              <span className="absolute left-1.5 top-1.5 max-w-[calc(100%-0.75rem)] truncate rounded-full bg-black/65 px-2 py-0.5 text-[11px] font-medium text-white">{s.studio?.name ?? "Studio"}</span>
+              <span className="flex items-center gap-1 px-1.5 py-1 text-xs">
+                <Plus className="h-3.5 w-3.5 shrink-0" />
+                <span className="min-w-0 flex-1 truncate font-medium">{s.name}</span>
+              </span>
+            </button>
+          ))}
+        </div>
       )}
     </div>
   );

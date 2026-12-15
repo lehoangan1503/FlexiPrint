@@ -247,6 +247,27 @@ export const CT_MCP_STUDIO_TOOLS: CtMcpTool[] = [
     },
   },
   {
+    name: "dismiss_studio_trial",
+    description: "Hide a Studio 3D try from its product page (the «Bỏ» button on «Ảnh thử»). Pictures already put into Mockups stay.",
+    inputSchema: { type: "object", properties: { ...OPT_TASK_ARG, job_id: { type: "string", description: "The apply job made with trial: true (list_render_jobs {product_id})." } }, required: ["job_id"] },
+    callers: ["agent", "user"],
+    run: async (ctx, args) => json(await answer(await (await import("../studio-mockups")).dismissTrial(await session(ctx, args), idOf(args, "job_id")))),
+  },
+  {
+    name: "get_studio_relight_prompt",
+    description: "The GPT relight prompt «Trộn 3D + AI» uses: the system default, and with shot_id that shot's own prompt (set by update_studio_shot {relight_prompt}) and which one wins. A one-off prompt goes in studio_mockup {prompt} / studio_relight_again {prompt}.",
+    inputSchema: { type: "object", properties: { ...OPT_TASK_ARG, studio_id: { type: "string", description: "Optional, with shot_id." }, shot_id: { type: "string", description: "Optional." } } },
+    callers: ["agent", "user"],
+    run: async (ctx, args) => {
+      const { RELIGHT_PROMPT } = await import("../../lib/studio-prompts");
+      if (!args.shot_id || !args.studio_id) return json({ system: RELIGHT_PROMPT });
+      const d = (await answer(await studios.findStudio(await session(ctx, args), str(args.studio_id)))) as { shots?: Array<{ id: string; name: string; relight_prompt?: string | null }> };
+      const shot = (d.shots ?? []).find((x) => x.id === str(args.shot_id).trim());
+      if (!shot) throw new Error("Không thấy góc này trong studio");
+      return json({ system: RELIGHT_PROMPT, shot: shot.relight_prompt || null, used: shot.relight_prompt ? "shot" : "system" });
+    },
+  },
+  {
     name: "studio_relight_again",
     description: "Run GPT relight again on a Studio 3D try (an apply job that already has its Blender picture), optionally with a new prompt — one gpt-image quota call, ~1–3 min. The new picture replaces result.relight_url; wait_render_job does not wait for it: poll get_render_job until result.relight is done | failed.",
     inputSchema: { type: "object", properties: { ...OPT_TASK_ARG, job_id: { type: "string", description: "The apply job (studio_mockup)." }, prompt: { type: "string", description: "New prompt (omitted: the one the job used)." } }, required: ["job_id"] },
@@ -304,12 +325,13 @@ export const CT_MCP_STUDIO_TOOLS: CtMcpTool[] = [
   },
   {
     name: "list_render_jobs",
-    description: "The latest 50 render jobs, optionally of one shot or one status (pending | running | done | failed | cancelled).",
-    inputSchema: { type: "object", properties: { ...OPT_TASK_ARG, shot_id: { type: "string", description: "Optional." }, status: { type: "string", description: "Optional." } } },
+    description: "The latest 50 render jobs, optionally of one shot, one status (pending | running | done | failed | cancelled) or one product (product_id: its Studio 3D tries = the product page's «Ảnh thử»; result.dismissed = hidden there).",
+    inputSchema: { type: "object", properties: { ...OPT_TASK_ARG, shot_id: { type: "string", description: "Optional." }, status: { type: "string", description: "Optional." }, product_id: { type: "string", description: "Optional: the Studio 3D tries of this product." } } },
     callers: ["agent", "user"],
     run: async (ctx, args) => {
       const shot = str(args.shot_id).trim();
-      return json(await answer(await renderJobs.listRenderJobs(await session(ctx, args), shot ? idOf(args, "shot_id") : null, str(args.status).trim() || null)));
+      const product = str(args.product_id).trim();
+      return json(await answer(await renderJobs.listRenderJobs(await session(ctx, args), shot ? idOf(args, "shot_id") : null, str(args.status).trim() || null, product ? idOf(args, "product_id") : null)));
     },
   },
   {
@@ -433,15 +455,13 @@ export const CT_MCP_STUDIO_TOOLS: CtMcpTool[] = [
   },
   {
     name: "design_studio",
-    description: "Have the studio agent (an AI on the render machine that only builds Blender scenes) build a NEW studio from a description. One try, up to ~45 min, no automatic retry; the studio appears at once (no files yet) with a design_studio job → wait_render_job (or get_studio: work.status / work.log). Done → version 1 (source agent, label «agent dựng · bản 1») + shots made from the agent's cameras (status new: render_studio_shot them). model: opus (Claude Opus, default) | fable (Claude Fable) | sol | astra (ChatGPT) | swe-2 (Devin) — use the one the user names.",
+    description: "Have the studio agent (an AI on the render machine that only builds Blender scenes) build a NEW studio from a description. One try, up to ~45 min, no automatic retry; the studio appears at once (no files yet) with a design_studio job → wait_render_job (or get_studio: work.status / work.log). Any product (blanket, pillow, mug, poster…): the description names it; the agent reports which mesh / material carries the print (the studio's print_object / print_material follow it). Done → version 1 (source agent, label «agent dựng · bản 1») + shots made from the agent's cameras (status new: render_studio_shot them). model: opus (Claude Opus, default) | fable (Claude Fable) | sol | astra (ChatGPT) | swe-2 (Devin) — use the one the user names.",
     inputSchema: {
       type: "object",
       properties: {
         ...OPT_TASK_ARG,
-        description: { type: "string", description: "The scene in plain words: room, furniture, light, where the blanket lies, mood." },
+        description: { type: "string", description: "Plain words, any product: what product carries the print and how big, where it sits in the scene, the room / setting, the light. Missing details → the agent chooses." },
         model: { type: "string", description: "opus | fable | sol | astra | swe-2 (default opus)." },
-        size: { type: "string", description: "Blanket 60x80 | 50x60 | 30x40 (default 60x80)." },
-        fabric: { type: "string", description: "sherpa | fleece (default sherpa)." },
         name: { type: "string", description: "Studio name (default from the description)." },
       },
       required: ["description"],

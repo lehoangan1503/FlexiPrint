@@ -18,7 +18,7 @@
 
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import type { ComponentProps } from "react";
-import { Bot, ChevronDown, ChevronRight, Loader2, Plus, RefreshCw, Sparkles, Trash2, Upload, Wallpaper } from "lucide-react";
+import { Bot, ChevronDown, ChevronRight, ExternalLink, Loader2, Plus, RefreshCw, Sparkles, Trash2, Upload, Wallpaper } from "lucide-react";
 import type { CtAgentTask, CtAsset, CtBaseMockup, CtMockupBlock, CtPackImage, CtPhotoStyleRef, CtProduct, CtProductConfig, CtRegion, CtRegionItem, CtSelection } from "../../types";
 import { ctApi } from "../../lib/api-client";
 import { canvasToBlob, renderComposite } from "../../lib/compositor";
@@ -486,7 +486,16 @@ export function AiMockupsPanel(props: AiMockupsPanelProps) {
   return (
     <div className="h-full overflow-y-auto">
       <div className={cx("mx-auto max-w-6xl space-y-5", props.compact ? "p-4" : "p-6")}>
-        <Step n={1} title="Tạo mockup — chọn 1 trong 3 cách">
+        <Step
+          n={1}
+          title="Tạo mockup — chọn 1 trong 3 cách"
+          hint={
+            /* page navigation (asked 2026-12-16), not a picture: a new tab is right here */
+            <a href="/studios" target="_blank" rel="noopener" className="inline-flex items-center gap-1 rounded-md border px-2 py-1 font-medium text-foreground hover:bg-accent">
+              Mở Studio 3D <ExternalLink className="h-3.5 w-3.5" />
+            </a>
+          }
+        >
           <div role="tablist" aria-label="Tạo mockup" className="grid gap-2 sm:grid-cols-3">
             {WAYS.map((w) => (
               <button

@@ -155,6 +155,8 @@ export async function syncAllAdsToGetit(db: Db): Promise<{ total: number; result
   return { total: results.length, results };
 }
 
+let running = false;
+
 /** POST cron/getit (Bearer CT_CRON_SECRET): the hourly catch-up — new mockups, a failed push. */
 export async function cronGetit(authorization: string | null): Promise<NextResponse> {
   const secret = process.env.CT_CRON_SECRET;
@@ -162,9 +164,19 @@ export async function cronGetit(authorization: string | null): Promise<NextRespo
   if (authorization !== `Bearer ${secret}`) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
   const db = ctServiceClient();
   if (!db) return NextResponse.json({ error: "Thiếu service key" }, { status: 503 });
-  const out = await syncAllAdsToGetit(db);
-  const count = (a: string) => out.results.filter((r) => r.action === a).length;
-  return NextResponse.json({ total: out.total, created: count("created"), updated: count("updated"), unchanged: count("unchanged"), skipped: out.results.filter((r) => r.action === "skipped") });
+  // ~10-20 s a new card (the full picture goes up): nginx cuts a request at 60 s, so it runs after the answer.
+  if (running) return NextResponse.json({ started: false, why: "đang chạy" });
+  running = true;
+  after(async () => {
+    try {
+      const out = await syncAllAdsToGetit(db);
+      const count = (a: string) => out.results.filter((r) => r.action === a).length;
+      console.log("[getit] cron", JSON.stringify({ total: out.total, created: count("created"), updated: count("updated"), unchanged: count("unchanged"), skipped: out.results.filter((r) => r.action === "skipped" && !/không nằm/.test(r.why ?? "")) }));
+    } finally {
+      running = false;
+    }
+  });
+  return NextResponse.json({ started: true });
 }
 
 /** After the response: the product's card follows its change (never blocks or fails the user's request). */

@@ -70,8 +70,45 @@ export interface CtStudio {
   edits: CtStudioEdit[];
   /** Sizes of the last build's files: { blend?, glb? } bytes. */
   files_bytes: { blend?: number; glb?: number };
+  /** The current version's n (migration 051; 0 = nothing built yet). */
+  version: number;
+  /** How the current .blend was made: script (studio_room.py from config) | upload | agent. */
+  source: CtStudioSource;
+  /** The print face in an uploaded / agent .blend (default blanket / front). */
+  print_object: string;
+  print_material: string;
   created_at: string;
   updated_at: string;
+}
+
+export type CtStudioSource = "script" | "upload" | "agent";
+
+/** Claude · Opus (default), Claude · Fable, ChatGPT · Sol, ChatGPT · Astra, Devin · SWE-2 — the studio agent's model. */
+export const CT_STUDIO_AGENT_MODELS = [
+  { value: "opus", label: "Claude · Opus" },
+  { value: "fable", label: "Claude · Fable" },
+  { value: "sol", label: "ChatGPT · Sol" },
+  { value: "astra", label: "ChatGPT · Astra" },
+  { value: "swe-2", label: "Devin · SWE-2" },
+] as const;
+export type CtStudioAgentModel = (typeof CT_STUDIO_AGENT_MODELS)[number]["value"];
+
+/** One version of a studio (migration 051): a build, an upload or an agent run. */
+export interface CtStudioVersion {
+  id: string;
+  studio_id: string;
+  n: number;
+  source: CtStudioSource;
+  note: string | null;
+  user_id: string | null;
+  blend_url: string | null;
+  glb_url: string | null;
+  files_bytes: { blend?: number; glb?: number };
+  objects: CtStudioObject[];
+  blanket: { center: [number, number, number]; size: [number, number, number] } | null;
+  /** Agent runs: { preview, summary, log (url), model, description, mode }. */
+  meta: { preview?: string; summary?: string; log?: string; model?: string; description?: string; mode?: string };
+  created_at: string;
 }
 
 /** A studio in the "Studio 3D" list: + its shots (count, a thumbnail) and the bases using it. */
@@ -113,6 +150,8 @@ export interface CtStudioShot {
   /** The Blender template's files once rendered (image, light, uv urls). */
   template: Record<string, string>;
   error: string | null;
+  /** Template files per studio version {"<n>": files} (migration 051) — going back to a version reuses its render. */
+  renders?: Record<string, Record<string, string>>;
   /** The shot's own GPT relight prompt (migration 048); null = the system default. */
   relight_prompt?: string | null;
   created_at: string;
@@ -123,9 +162,13 @@ export interface CtStudioDetail {
   studio: CtStudio;
   shots: CtStudioShot[];
   bases: Array<{ id: string; name: string }>;
+  /** Every version, newest first (migration 051). */
+  versions?: CtStudioVersion[];
+  /** The open / last import or agent job of the studio (progress + log tail on the page). */
+  work?: CtRenderJob | null;
 }
 
-export type CtRenderJobKind = "template" | "apply" | "video" | "scene";
+export type CtRenderJobKind = "template" | "apply" | "video" | "scene" | "import" | "design_studio";
 export type CtRenderJobStatus = "pending" | "running" | "done" | "failed" | "cancelled";
 
 /** A Blender job for the render machine (migration 046, server/render-jobs.ts). */

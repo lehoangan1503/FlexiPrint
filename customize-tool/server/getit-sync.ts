@@ -49,7 +49,8 @@ export function getitConfigured(): boolean {
 
 async function api<T>(path: string, init: RequestInit = {}): Promise<T> {
   const c = conf()!;
-  const res = await fetch(c.base + path, { ...init, headers: { Authorization: `Bearer ${c.token}`, ...(init.headers ?? {}) } });
+  // A hung call stopped the first full run at 116 of 144 (2026-12-15): every call has a time limit.
+  const res = await fetch(c.base + path, { ...init, signal: AbortSignal.timeout(90_000), headers: { Authorization: `Bearer ${c.token}`, ...(init.headers ?? {}) } });
   const body = (await res.json().catch(() => ({}))) as T & { ok?: boolean; error?: string };
   if (!res.ok || body.ok === false) throw new Error(`GetIt ${init.method ?? "GET"} ${path.split("?")[0]} → ${res.status} ${body.error ?? ""}`.trim());
   return body;
@@ -70,10 +71,10 @@ async function mainPicture(db: Db, p: CtProduct): Promise<{ id: string; url: str
 }
 
 async function pictureBlob(url: string): Promise<{ blob: Blob; ext: string }> {
-  let buf = await readOwnFile(url).catch(() => undefined);
+  let buf = await Promise.race([readOwnFile(url).catch(() => undefined), new Promise<undefined>((ok) => setTimeout(() => ok(undefined), 60_000))]);
   let mime = "";
   if (!buf) {
-    const res = await fetch(url);
+    const res = await fetch(url, { signal: AbortSignal.timeout(90_000) });
     if (!res.ok) throw new Error(`Không tải được ảnh (${res.status})`);
     mime = res.headers.get("content-type")?.split(";")[0] ?? "";
     buf = Buffer.from(await res.arrayBuffer());

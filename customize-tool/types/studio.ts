@@ -16,7 +16,34 @@ export interface CtStudioConfig {
   blanket?: { center: [number, number, number]; size: [number, number, number] };
   /** Seed the .blend / .glb were made with (the viewer shows that cloth fold). */
   glb_seed?: number;
+  /** Sun hour 9–17 (studio_room.py --sun-hour; 15 default): moves the sunlight patch. */
+  sun_hour?: number;
+  /** Small random shifts like a real studio (--jitter, 0 = none, default 0 on the web). */
+  jitter?: number;
 }
+
+/** One object of the built scene, as Blender saw it (export_glb.py → migration 050). Blender metres, Z up. */
+export interface CtStudioObject {
+  name: string;
+  type: string;
+  location: [number, number, number];
+  /** Bounding box size (dimensions). */
+  size: [number, number, number];
+  /** Parent object name, when it has one. */
+  parent?: string;
+}
+
+/**
+ * A deep edit applied by studio_room.py --edits-json after the room is built (migration 050). `object` = a name from
+ * CtStudio.objects. Contract: server/studios.ts EDIT_OPS.
+ */
+export type CtStudioEdit =
+  | { op: "move"; object: string; to?: [number, number, number]; by?: [number, number, number] }
+  | { op: "rotate"; object: string; z_deg: number }
+  | { op: "scale"; object: string; factor: number }
+  | { op: "hide"; object: string }
+  | { op: "material"; object: string; color: string; roughness?: number }
+  | { op: "add"; asset: string; name?: string; at: [number, number, number]; z_deg?: number; scale?: number };
 
 export interface CtStudio {
   id: string;
@@ -26,8 +53,26 @@ export interface CtStudio {
   blend_url: string | null;
   glb_url: string | null;
   config: CtStudioConfig;
+  /** Short handle "S<code>" (migration 050) — what people and agents say. */
+  code: number;
+  /** The scene's objects at the last build (migration 050). */
+  objects: CtStudioObject[];
+  /** Deep edits applied after the room is built (migration 050). */
+  edits: CtStudioEdit[];
+  /** Sizes of the last build's files: { blend?, glb? } bytes. */
+  files_bytes: { blend?: number; glb?: number };
   created_at: string;
   updated_at: string;
+}
+
+/** A studio in the "Studio 3D" list: + its shots (count, a thumbnail) and the bases using it. */
+export interface CtStudioSummary extends CtStudio {
+  shots: number;
+  ready_shots: number;
+  thumb: string | null;
+  bases: Array<{ id: string; name: string }>;
+  /** The open / last scene build: pending | running | done | failed. */
+  build: { status: string; error: string | null; at: string } | null;
 }
 
 /** A saved camera: Blender metres, Z up. */

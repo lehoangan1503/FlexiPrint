@@ -147,6 +147,15 @@ flexiprint_save_files (urls → a folder).
   crane_down, between (from_shot → to_shot). Web: Studio 3D → "Video" → Xem thử (preview in the 3D viewer) → Quay video.
   Camera numbers are BLENDER coordinates (Z up, metres); the viewer converts from glTF (Y up) itself.
   Laying designs, relight and camera moves for video come next (not yet).
+- Studio 3D page (since 2026-12-15, menu "Studio 3D" = /studios): every studio has a short code — the user says "S7";
+  find_studio {q: "S7" | name} resolves it (several name matches → ask which). Studio names are unique.
+  list_studios {full: true} = the page list (shots ready/total, bases, last build, file sizes).
+  Change build parameters: update_studio_params {studio_id (or S7), place?, bedstyle?, size?, fabric?, seed?,
+  sun_hour? 6–19, jitter? 0–3} → rebuilds (rebuild: false to only save); then render_studio_shot each shot again.
+  Edit inside the scene: list_studio_objects {studio_id} (names, location, size from the last build) →
+  set_studio_edits {studio_id, edits} (move / rotate / scale / hide / material / add; whole list) → build_studio_scene.
+  Edits only take effect once the render machine supports them — say so if the build log has no EDIT_OK.
+  Try risky changes on duplicate_studio {studio_id, name?} first (copies config, edits, shot cameras; build it).
 
 ## Every editor button has a tool (asked 2026-11-24)
 What the web page does, a tool does — through the same handler, so the same owner rules hold.

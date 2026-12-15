@@ -26,7 +26,7 @@
  */
 
 import { spawn } from "node:child_process";
-import { existsSync, readFileSync } from "node:fs";
+import { existsSync, readFileSync, statSync } from "node:fs";
 import { mkdir, readFile, rm, writeFile, open, unlink } from "node:fs/promises";
 import { hostname } from "node:os";
 import { dirname, join, basename } from "node:path";
@@ -142,6 +142,27 @@ async function upload(jobId, path, name) {
  * kind "template": studio_room.py --template with the saved camera (--cam-json, cam name "shot").
  * Out: <dir>/t_shot.png (full picture, print face white) · t_shot_light.png · t_shot_uv.png.
  */
+/**
+ * Sun hour, jitter and deep edits of a studio (migration 050). --edits-json is passed only once blender_mockup's
+ * studio_room.py knows it (contract: server/studios.ts EDIT_OPS); before that the edits are kept but not applied.
+ */
+let editsSupport = null;
+async function roomExtras(studio, dir) {
+  const c = studio?.config ?? {};
+  const out = ["--sun-hour", String(c.sun_hour ?? 15), "--jitter", String(c.jitter ?? 0)];
+  if (Array.isArray(studio?.edits) && studio.edits.length) {
+    if (editsSupport === null) {
+      try { editsSupport = readFileSync(join(SCRIPTS, "studio_room.py"), "utf8").includes("--edits-json"); } catch { editsSupport = false; }
+    }
+    if (editsSupport) {
+      const f = join(dir, "edits.json");
+      await writeFile(f, JSON.stringify(studio.edits));
+      out.push("--edits-json", f);
+    } else console.log(`[worker] studio_room.py chưa có --edits-json: bỏ qua ${studio.edits.length} chỉnh sửa`);
+  }
+  return out;
+}
+
 async function runTemplate(job, dir, setStop) {
   const { studio, shot } = job.input;
   const c = studio.config ?? {};
@@ -160,7 +181,7 @@ async function runTemplate(job, dir, setStop) {
     "--cam-json", camFile,
     "--res", String(cam.resolution ?? 1200),
     "--samples", String(SAMPLES),
-    "--jitter", "0",
+    ...(await roomExtras(studio, dir)),
     "--template",
     "--print", white,
     "--out", join(dir, "t.png"),
@@ -253,7 +274,7 @@ async function runScene(job, dir, setStop) {
   const a = blender([
     "-P", join(SCRIPTS, "studio_room.py"), "--",
     "--place", c.place ?? "bed", "--size", c.size ?? "60x80", "--fabric", c.fabric ?? "sherpa", "--bedstyle", c.bedstyle ?? "auto",
-    "--seed", String(job.input.seed ?? 1), "--jitter", "0", "--print", white, "--out", join(dir, "t.png"), "--save-blend", blend,
+    "--seed", String(job.input.seed ?? 1), ...(await roomExtras(job.input.studio, dir)), "--print", white, "--out", join(dir, "t.png"), "--save-blend", blend,
   ]);
   setStop(a.stop);
   const tail1 = await a.done;
@@ -267,7 +288,9 @@ async function runScene(job, dir, setStop) {
   const tail2 = await b.done;
   if (!existsSync(glb)) throw Object.assign(new Error("Blender không ra file .glb"), { log: tail2 });
   const files = { blend: await upload(job.id, blend, "studio.blend"), glb: await upload(job.id, glb, "studio.glb") };
-  return { result: { files, blanket: info?.blanket ?? null, glb_bytes: info?.glb_bytes ?? null }, log: `${tail1.slice(-3000)}\n---\n${tail2.slice(-3000)}` };
+  let blendBytes = null;
+  try { blendBytes = statSync(blend).size; } catch {}
+  return { result: { files, blanket: info?.blanket ?? null, glb_bytes: info?.glb_bytes ?? null, blend_bytes: blendBytes, objects: info?.objects ?? null }, log: `${tail1.slice(-3000)}\n---\n${tail2.slice(-3000)}` };
 }
 
 async function work(job) {

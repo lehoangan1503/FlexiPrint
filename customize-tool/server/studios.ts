@@ -22,7 +22,7 @@
 
 import { NextResponse } from "next/server";
 import { CT_TABLES } from "../config";
-import type { CtStudio, CtStudioCamera, CtStudioConfig, CtStudioDetail, CtStudioKind, CtStudioShot } from "../types/studio";
+import type { CtStudio, CtStudioCamera, CtStudioConfig, CtStudioDetail, CtStudioEdit, CtStudioKind, CtStudioShot, CtStudioSummary } from "../types/studio";
 import type { CtSession } from "./supabase";
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -61,6 +61,16 @@ function normalizeConfig(raw: unknown): CtStudioConfig {
   const nums = (v: unknown) => Array.isArray(v) && v.length === 3 && v.every((n) => typeof n === "number" && Number.isFinite(n) && Math.abs(n) < 1000);
   if (nums(bl.center) && nums(bl.size)) out.blanket = { center: bl.center as [number, number, number], size: bl.size as [number, number, number] };
   if (typeof c.glb_seed === "number" && Number.isInteger(c.glb_seed)) out.glb_seed = c.glb_seed;
+  if (c.sun_hour !== undefined && c.sun_hour !== null && c.sun_hour !== "") {
+    const h = Number(c.sun_hour);
+    if (!(h >= 6 && h <= 19)) throw new Error("config.sun_hour (giờ nắng) phải trong 6–19");
+    out.sun_hour = Math.round(h * 10) / 10;
+  }
+  if (c.jitter !== undefined && c.jitter !== null && c.jitter !== "") {
+    const j = Number(c.jitter);
+    if (!(j >= 0 && j <= 3)) throw new Error("config.jitter phải trong 0–3 (0 = không xê dịch)");
+    out.jitter = Math.round(j * 100) / 100;
+  }
   if (Array.isArray(c.seeds)) {
     const seeds = [...new Set(c.seeds.map(Number).filter((n) => Number.isInteger(n) && n >= 0 && n < 2 ** 31))].slice(0, 100);
     if (seeds.length) out.seeds = seeds;
@@ -106,6 +116,12 @@ function seedOf(v: unknown): number {
   const n = Number(v ?? 0);
   if (!Number.isInteger(n) || n < 0 || n >= 2 ** 31) throw new Error("seed phải là số nguyên ≥ 0");
   return n;
+}
+
+/** Studio names are unique, case-insensitive (migration 050): a clash said in words. */
+function dbError(e: { code?: string; message: string }): NextResponse {
+  if (e.code === "23505") return jsonError("Đã có studio trùng tên — đặt tên khác", 409);
+  return jsonError(e.message, 500);
 }
 
 function fail(e: unknown, status = 400): NextResponse {
@@ -154,7 +170,7 @@ export async function createStudio(s: CtSession, raw: unknown): Promise<NextResp
     if (!KINDS.includes(kind)) return jsonError("kind phải là room hoặc prop", 400);
     const row = { user_id: s.user.id, name, kind, blend_url: url(b.blend_url) ?? null, glb_url: url(b.glb_url) ?? null, config: normalizeConfig(b.config) };
     const { data, error } = await s.supabase.from(CT_TABLES.studios).insert(row).select("*").single<CtStudio>();
-    if (error) return jsonError(error.message, 500);
+    if (error) return dbError(error);
     return NextResponse.json({ studio: data }, { status: 201 });
   } catch (e) {
     return fail(e);
@@ -181,7 +197,7 @@ export async function updateStudio(s: CtSession, id: string, raw: unknown): Prom
     if (b.config !== undefined) patch.config = normalizeConfig(b.config);
     if (!Object.keys(patch).length) return jsonError("Không có gì để sửa", 400);
     const { data, error } = await s.supabase.from(CT_TABLES.studios).update(patch).eq("id", id).select("*").maybeSingle<CtStudio>();
-    if (error) return jsonError(error.message, 500);
+    if (error) return dbError(error);
     if (!data) return jsonError("Không tìm thấy studio", 404);
     return NextResponse.json({ studio: data });
   } catch (e) {
@@ -321,4 +337,152 @@ export async function setBaseStudios(s: CtSession, baseId: string, raw: unknown)
     if (ins.error) return jsonError(ins.error.message, 500);
   }
   return listStudios(s, baseId);
+}
+
+/* ------------------------------------------------------------------ Studio 3D page (migration 050, asked 2026-12-15) */
+
+/**
+ * Deep-edit contract, applied in order by studio_room.py --edits-json <file> after the room is built (before the cloth
+ * simulation when it touches the bed / sofa). `object` = a name from studio.objects; metres / degrees, Blender axes, Z up.
+ *   {op:"move", object, to?:[x,y,z], by?:[dx,dy,dz]} · {op:"rotate", object, z_deg} · {op:"scale", object, factor 0.2–5}
+ *   {op:"hide", object} · {op:"material", object, color:"#rrggbb", roughness?: 0–1}
+ *   {op:"add", asset, name?, at:[x,y,z], z_deg?, scale?}   a prop from studio_room.py's asset library
+ * The script prints "EDIT_OK <i>" or "EDIT_SKIP <i> <reason>" per edit.
+ */
+export const EDIT_OPS = ["move", "rotate", "scale", "hide", "material", "add"] as const;
+
+function num3(v: unknown, what: string): [number, number, number] {
+  if (!Array.isArray(v) || v.length !== 3 || !v.every((n) => typeof n === "number" && Number.isFinite(n) && Math.abs(n) < 100)) throw new Error(`${what} cần 3 số [x, y, z] (mét)`);
+  return [v[0], v[1], v[2]];
+}
+
+export function normalizeEdits(raw: unknown): CtStudioEdit[] {
+  if (!Array.isArray(raw)) throw new Error("edits cần một danh sách");
+  if (raw.length > 100) throw new Error("Tối đa 100 chỉnh sửa");
+  return raw.map((r, i): CtStudioEdit => {
+    const e = obj(r);
+    const at = `edits[${i}]`;
+    const object = text(e.object, 120);
+    const need = () => {
+      if (!object) throw new Error(`${at}.object: tên vật thể (xem danh sách vật thể của studio)`);
+      return object;
+    };
+    switch (e.op) {
+      case "move": {
+        if (e.to === undefined && e.by === undefined) throw new Error(`${at}: move cần to hoặc by`);
+        return { op: "move", object: need(), ...(e.to !== undefined ? { to: num3(e.to, `${at}.to`) } : {}), ...(e.by !== undefined ? { by: num3(e.by, `${at}.by`) } : {}) };
+      }
+      case "rotate": {
+        const z = Number(e.z_deg);
+        if (!Number.isFinite(z) || Math.abs(z) > 360) throw new Error(`${at}.z_deg: số độ −360…360`);
+        return { op: "rotate", object: need(), z_deg: z };
+      }
+      case "scale": {
+        const f = Number(e.factor);
+        if (!(f >= 0.2 && f <= 5)) throw new Error(`${at}.factor: 0.2–5`);
+        return { op: "scale", object: need(), factor: f };
+      }
+      case "hide":
+        return { op: "hide", object: need() };
+      case "material": {
+        const color = text(e.color, 7);
+        if (!/^#[0-9a-f]{6}$/i.test(color)) throw new Error(`${at}.color: dạng #rrggbb`);
+        const rough = e.roughness === undefined || e.roughness === null || e.roughness === "" ? undefined : Number(e.roughness);
+        if (rough !== undefined && !(rough >= 0 && rough <= 1)) throw new Error(`${at}.roughness: 0–1`);
+        return { op: "material", object: need(), color: color.toLowerCase(), ...(rough !== undefined ? { roughness: rough } : {}) };
+      }
+      case "add": {
+        const asset = text(e.asset, 120);
+        if (!asset) throw new Error(`${at}.asset: tên đồ trong thư viện của studio_room.py`);
+        const name = text(e.name, 120);
+        const z = e.z_deg === undefined || e.z_deg === "" ? undefined : Number(e.z_deg);
+        const sc = e.scale === undefined || e.scale === "" ? undefined : Number(e.scale);
+        if (sc !== undefined && !(sc >= 0.2 && sc <= 5)) throw new Error(`${at}.scale: 0.2–5`);
+        return { op: "add", asset, ...(name ? { name } : {}), at: num3(e.at, `${at}.at`), ...(z !== undefined && Number.isFinite(z) ? { z_deg: z } : {}), ...(sc !== undefined ? { scale: sc } : {}) };
+      }
+      default:
+        throw new Error(`${at}.op phải là một trong: ${EDIT_OPS.join(", ")}`);
+    }
+  });
+}
+
+/** PUT studios/:id/edits {edits} — the whole list (empty = none); takes effect at the next build. */
+export async function setStudioEdits(s: CtSession, id: string, raw: unknown): Promise<NextResponse> {
+  try {
+    const edits = normalizeEdits(obj(raw).edits);
+    const { data, error } = await s.supabase.from(CT_TABLES.studios).update({ edits }).eq("id", id).select("*").maybeSingle<CtStudio>();
+    if (error) return jsonError(error.message, 500);
+    if (!data) return jsonError("Không tìm thấy studio", 404);
+    return NextResponse.json({ studio: data });
+  } catch (e) {
+    return fail(e);
+  }
+}
+
+/** GET studios?full=1 — every studio + shot counts, a thumbnail, its bases, the last scene build. */
+export async function listStudioSummaries(s: CtSession): Promise<NextResponse> {
+  const [st, sh, ln, jb] = await Promise.all([
+    s.supabase.from(CT_TABLES.studios).select("*").order("code", { ascending: false }).returns<CtStudio[]>(),
+    s.supabase.from(CT_TABLES.studioShots).select("studio_id, status, template, created_at").order("created_at").returns<Array<{ studio_id: string; status: string; template: Record<string, string> | null }>>(),
+    s.supabase.from(CT_TABLES.baseStudios).select("studio_id, base:ct_base_products(id,name)").returns<Array<{ studio_id: string; base: { id: string; name: string } | null }>>(),
+    s.supabase.from(CT_TABLES.renderJobs).select("studio_id, status, error, created_at").eq("kind", "scene").order("created_at", { ascending: false }).limit(500).returns<Array<{ studio_id: string; status: string; error: string | null; created_at: string }>>(),
+  ]);
+  if (st.error) return jsonError(st.error.message, 500);
+  const studios: CtStudioSummary[] = (st.data ?? []).map((x) => {
+    const shots = (sh.data ?? []).filter((r) => r.studio_id === x.id);
+    const job = (jb.data ?? []).find((r) => r.studio_id === x.id);
+    return {
+      ...x,
+      shots: shots.length,
+      ready_shots: shots.filter((r) => r.status === "ready").length,
+      thumb: shots.find((r) => r.status === "ready" && r.template?.image)?.template?.image ?? null,
+      bases: (ln.data ?? []).filter((r) => r.studio_id === x.id && r.base).map((r) => r.base as { id: string; name: string }),
+      build: job ? { status: job.status, error: job.error, at: job.created_at } : null,
+    };
+  });
+  return NextResponse.json({ studios });
+}
+
+const likeSafe = (t: string) => t.replace(/[%_\\]/g, (c) => `\\${c}`);
+
+/** GET studios/find?q= — "S7" / "7" (its code), its id, its exact name, else the only name containing q. */
+export async function findStudio(s: CtSession, q: string): Promise<NextResponse> {
+  const t = q.trim();
+  if (!t) return jsonError("Cần mã (vd. S7) hoặc tên studio", 400);
+  const code = /^s?(\d{1,7})$/i.exec(t);
+  let query = s.supabase.from(CT_TABLES.studios).select("id");
+  if (code) query = query.eq("code", Number(code[1]));
+  else if (UUID.test(t)) query = query.eq("id", t);
+  else query = query.ilike("name", likeSafe(t));
+  const { data, error } = await query.limit(1).returns<Array<{ id: string }>>();
+  if (error) return jsonError(error.message, 500);
+  if (data?.[0]) return getStudio(s, data[0].id);
+  if (code || UUID.test(t)) return jsonError(`Không có studio ${t}`, 404);
+  const like = await s.supabase.from(CT_TABLES.studios).select("id, code, name").ilike("name", `%${likeSafe(t)}%`).limit(10).returns<Array<{ id: string; code: number; name: string }>>();
+  const hits = like.data ?? [];
+  if (hits.length === 1) return getStudio(s, hits[0].id);
+  if (!hits.length) return jsonError(`Không có studio nào tên giống «${t}»`, 404);
+  return jsonError(`Nhiều studio khớp «${t}»: ${hits.map((h) => `S${h.code} ${h.name}`).join(" · ")} — nói rõ mã`, 409);
+}
+
+/** POST studios/:id/duplicate {name?} — same config + edits + shot cameras; the copy must be built (shots "new"). */
+export async function duplicateStudio(s: CtSession, id: string, raw: unknown): Promise<NextResponse> {
+  const { data: src } = await s.supabase.from(CT_TABLES.studios).select("*").eq("id", id).maybeSingle<CtStudio>();
+  if (!src) return jsonError("Không tìm thấy studio", 404);
+  const { blanket: _b, glb_seed: _g, ...config } = src.config ?? {};
+  void _b;
+  void _g;
+  const base = src.name.slice(0, 140);
+  let name = text(obj(raw).name, 160) || `${base} (bản sao)`;
+  for (let k = 2; k < 50; k++) {
+    const { data: clash } = await s.supabase.from(CT_TABLES.studios).select("id").ilike("name", likeSafe(name)).limit(1);
+    if (!clash?.length) break;
+    name = `${base} (bản sao ${k})`;
+  }
+  const { data: copy, error } = await s.supabase.from(CT_TABLES.studios).insert({ user_id: s.user.id, name, kind: src.kind, config, edits: src.edits ?? [] }).select("*").single<CtStudio>();
+  if (error) return dbError(error);
+  const { data: shots } = await s.supabase.from(CT_TABLES.studioShots).select("*").eq("studio_id", id).returns<CtStudioShot[]>();
+  if (shots?.length)
+    await s.supabase.from(CT_TABLES.studioShots).insert(shots.map((x) => ({ studio_id: copy.id, user_id: s.user.id, name: x.name, camera: x.camera, seed: x.seed, relight_prompt: x.relight_prompt ?? null, status: "new", template: {} })));
+  return NextResponse.json({ studio: copy }, { status: 201 });
 }

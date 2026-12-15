@@ -35,7 +35,7 @@ const STUDIO_FIELDS = {
   kind: { type: "string", description: "room (a whole room) or prop (only a bed / sofa / rack)." },
   blend_url: { type: "string", description: "The .blend on R2 (https)." },
   glb_url: { type: "string", description: "The light .glb for the web viewer (https)." },
-  config: { type: "object", description: "{place: bed | sofa (draped over the backrest) | rack | table (spread on a wooden table) | fold (folded stack on a bench), bedstyle? (place bed): auto|flat|fold|corner|skew, size: 60x80|50x60|30x40, fabric: fleece|sherpa, seeds?: number[], notes?}" },
+  config: { type: "object", description: "{place: bed | sofa (draped over the backrest) | rack | table (spread on a wooden table) | fold (folded stack on a bench), bedstyle? (place bed): auto|flat|fold|corner|skew, size: 60x80|50x60|30x40, fabric: fleece|sherpa, seeds?: number[], sun_hour?: 6–19 (sunlight patch, 15 default), jitter?: 0–3 (small random shifts, 0 default), notes?}" },
 };
 
 const MOVE_ARGS = {
@@ -51,11 +51,13 @@ const MOVE_ARGS = {
 export const CT_MCP_STUDIO_TOOLS: CtMcpTool[] = [
   {
     name: "list_studios",
-    description: "Studio 3D (Blender scenes to shoot mockups in): every studio, or only those a product base uses (base_product_id given, in order).",
-    inputSchema: { type: "object", properties: { ...OPT_TASK_ARG, base_product_id: { type: "string", description: "Optional: only this base's studios." } } },
+    description:
+      "Studio 3D (Blender scenes to shoot mockups in): every studio, or only those a product base uses (base_product_id given, in order). Each has a short code: people say \"S7\" for code 7 — find_studio turns a code or a name into the studio. full=true adds shot counts, bases, the last build and file sizes.",
+    inputSchema: { type: "object", properties: { ...OPT_TASK_ARG, base_product_id: { type: "string", description: "Optional: only this base's studios." }, full: { type: "boolean", description: "Add shots / bases / last build / sizes (the Studio 3D page list)." } } },
     callers: ["agent", "user"],
     run: async (ctx, args) => {
       const s = await session(ctx, args);
+      if (args.full === true) return json(await answer(await studios.listStudioSummaries(s)));
       const base = str(args.base_product_id).trim();
       return json(await answer(await studios.listStudios(s, base ? idOf(args, "base_product_id") : null)));
     },
@@ -93,6 +95,85 @@ export const CT_MCP_STUDIO_TOOLS: CtMcpTool[] = [
     inputSchema: { type: "object", properties: { ...OPT_TASK_ARG, ...STUDIO_ARG }, required: ["studio_id"] },
     callers: ["agent", "user"],
     run: async (ctx, args) => json(await answer(await studios.deleteStudio(await session(ctx, args), idOf(args, "studio_id")))),
+  },
+  {
+    name: "find_studio",
+    description: "A studio by what the user says: its code (\"S7\" or \"7\"), id, exact name, or a unique part of the name. Several matches → an error listing them: ask which. Answers like get_studio.",
+    inputSchema: { type: "object", properties: { ...OPT_TASK_ARG, q: { type: "string", description: "S7 / 7 / name." } }, required: ["q"] },
+    callers: ["agent", "user"],
+    run: async (ctx, args) => json(await answer(await studios.findStudio(await session(ctx, args), str(args.q)))),
+  },
+  {
+    name: "list_studio_objects",
+    description:
+      "The objects of a studio's built scene, as Blender saw them at the last build: name, type, location [x,y,z] and size [x,y,z] (Blender metres, Z up), parent. Use these names in set_studio_edits. Empty → the scene was built before 15/12/2026: build_studio_scene first.",
+    inputSchema: { type: "object", properties: { ...OPT_TASK_ARG, studio_id: { type: "string", description: "Id, or a code / name (S7)." } }, required: ["studio_id"] },
+    callers: ["agent", "user"],
+    run: async (ctx, args) => {
+      const r = (await answer(await studios.findStudio(await session(ctx, args), str(args.studio_id)))) as { studio: { code: number; name: string; objects?: unknown[]; edits?: unknown[] } };
+      const st = r.studio;
+      return json({ studio: `S${st.code} ${st.name}`, objects: st.objects ?? [], edits: st.edits ?? [], note: st.objects?.length ? undefined : "Chưa có danh sách vật thể: build_studio_scene rồi đọc lại." });
+    },
+  },
+  {
+    name: "update_studio_params",
+    description:
+      "Change a studio's build parameters (only those given; the rest kept) and, by default, rebuild its scene. Saved shots keep their cameras but their templates are stale after a rebuild: render_studio_shot each one when the build is done (wait_render_job).",
+    inputSchema: {
+      type: "object",
+      properties: {
+        ...OPT_TASK_ARG,
+        studio_id: { type: "string", description: "Id, or a code / name (S7)." },
+        place: { type: "string", description: "bed | sofa | rack | table | fold" },
+        bedstyle: { type: "string", description: "auto | flat | fold | corner | skew (place bed)" },
+        size: { type: "string", description: "60x80 | 50x60 | 30x40" },
+        fabric: { type: "string", description: "fleece | sherpa" },
+        seed: { type: "integer", description: "Cloth seed of the build (how the blanket falls)." },
+        sun_hour: { type: "number", description: "6–19: where the sunlight patch falls." },
+        jitter: { type: "number", description: "0–3: small random shifts like a real studio." },
+        rebuild: { type: "boolean", description: "Rebuild now (default true)." },
+      },
+      required: ["studio_id"],
+    },
+    callers: ["agent", "user"],
+    run: async (ctx, args) => {
+      const s = await session(ctx, args);
+      const r = (await answer(await studios.findStudio(s, str(args.studio_id)))) as { studio: { id: string; config: Record<string, unknown> } };
+      const config: Record<string, unknown> = { ...r.studio.config };
+      for (const k of ["place", "bedstyle", "size", "fabric", "sun_hour", "jitter"]) if (args[k] !== undefined && args[k] !== null) config[k] = args[k];
+      if (args.seed !== undefined && args.seed !== null) {
+        const seed = Number(args.seed);
+        const rest = Array.isArray(config.seeds) ? (config.seeds as number[]).filter((n) => n !== seed) : [];
+        config.seeds = [seed, ...rest];
+        delete config.glb_seed;
+      }
+      const upd = await answer(await studios.updateStudio(s, r.studio.id, { config }));
+      if (args.rebuild === false) return json(upd);
+      return json({ ...(upd as object), build: await answer(await renderJobs.buildStudioScene(s, r.studio.id)) });
+    },
+  },
+  {
+    name: "set_studio_edits",
+    description:
+      "Deep edits of a studio's scene, the WHOLE list (empty removes all), applied in order at the next build_studio_scene. Each: {op:\"move\", object, to?:[x,y,z] | by?:[dx,dy,dz]} · {op:\"rotate\", object, z_deg} · {op:\"scale\", object, factor 0.2–5} · {op:\"hide\", object} · {op:\"material\", object, color:\"#rrggbb\", roughness?} · {op:\"add\", asset, name?, at:[x,y,z], z_deg?, scale?}. object = a name from list_studio_objects; metres, Z up. Read list_studio_objects first (it shows the current edits). Applied only once the render machine's studio_room.py supports --edits-json; until then they are saved but have no effect.",
+    inputSchema: { type: "object", properties: { ...OPT_TASK_ARG, studio_id: { type: "string", description: "Id, or a code / name (S7)." }, edits: { type: "array", description: "The whole list of edits (see above).", items: { type: "object" } } }, required: ["studio_id", "edits"] },
+    callers: ["agent", "user"],
+    run: async (ctx, args) => {
+      const s = await session(ctx, args);
+      const r = (await answer(await studios.findStudio(s, str(args.studio_id)))) as { studio: { id: string } };
+      return json(await answer(await studios.setStudioEdits(s, r.studio.id, { edits: args.edits })));
+    },
+  },
+  {
+    name: "duplicate_studio",
+    description: "Copy a studio (config, edits, shot cameras) under a new name — try changes on the copy. The copy has no files: build_studio_scene it.",
+    inputSchema: { type: "object", properties: { ...OPT_TASK_ARG, studio_id: { type: "string", description: "Id, or a code / name (S7)." }, name: { type: "string", description: "Optional; default \"<name> (bản sao)\"." } }, required: ["studio_id"] },
+    callers: ["agent", "user"],
+    run: async (ctx, args) => {
+      const s = await session(ctx, args);
+      const r = (await answer(await studios.findStudio(s, str(args.studio_id)))) as { studio: { id: string } };
+      return json(await answer(await studios.duplicateStudio(s, r.studio.id, { name: args.name })));
+    },
   },
   {
     name: "save_studio_shot",

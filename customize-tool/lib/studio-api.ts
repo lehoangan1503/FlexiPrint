@@ -4,7 +4,7 @@ import { CT_CONFIG } from "../config";
 import type { MoveCam, MoveKind, MovePlan } from "./studio-moves";
 
 export type MoveBody = { from_shot: string; to_shot?: string; kind?: MoveKind; text?: string; seconds?: number; fps?: number; amount?: number };
-import type { CtRenderJob, CtStudio, CtStudioCamera, CtStudioConfig, CtStudioDetail, CtStudioKind, CtStudioShot } from "../types/studio";
+import type { CtRenderJob, CtStudio, CtStudioCamera, CtStudioConfig, CtStudioDetail, CtStudioEdit, CtStudioKind, CtStudioShot, CtStudioSummary } from "../types/studio";
 
 async function call<T>(path: string, init?: RequestInit): Promise<T> {
   const res = await fetch(`${CT_CONFIG.apiBase}/${path}`, init);
@@ -22,6 +22,12 @@ const json = (method: string, body: unknown): RequestInit => ({ method, headers:
 export const studioApi = {
   list: (baseId?: string) => call<{ studios: CtStudio[] }>(`studios${baseId ? `?base=${baseId}` : ""}`).then((r) => r.studios),
   get: (id: string) => call<CtStudioDetail>(`studios/${id}`),
+  summaries: () => call<{ studios: CtStudioSummary[] }>("studios?full=1").then((r) => r.studios),
+  find: (q: string) => call<CtStudioDetail>(`studios/find?q=${encodeURIComponent(q)}`),
+  update: (id: string, body: { name?: string; config?: CtStudioConfig }) => call<{ studio: CtStudio }>(`studios/${id}`, json("PATCH", body)).then((r) => r.studio),
+  remove: (id: string) => call<void>(`studios/${id}`, { method: "DELETE" }),
+  duplicate: (id: string, name?: string) => call<{ studio: CtStudio }>(`studios/${id}/duplicate`, json("POST", { name })).then((r) => r.studio),
+  setEdits: (id: string, edits: CtStudioEdit[]) => call<{ studio: CtStudio }>(`studios/${id}/edits`, json("PUT", { edits })).then((r) => r.studio),
   create: (body: { name: string; kind?: CtStudioKind; config?: CtStudioConfig }) => call<{ studio: CtStudio }>("studios", json("POST", body)).then((r) => r.studio),
   build: (id: string) => call<{ job: CtRenderJob }>(`studios/${id}/build`, json("POST", {})).then((r) => r.job),
   setBaseStudios: (baseId: string, ids: string[]) => call<{ studios: CtStudio[] }>(`base-products/${baseId}/studios`, json("PUT", { studio_ids: ids })).then((r) => r.studios),

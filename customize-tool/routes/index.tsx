@@ -22,6 +22,7 @@ import { ImportStatus } from "../components/char/import-status";
 import { isAdmin } from "../server/ai-styles";
 import { BaseProductView } from "../components/base/base-product-page";
 import { GuidePage } from "../components/guide/guide-page";
+import { StudiosView, StudioView } from "../components/studio/studios-page";
 import { NewsArticleView, NewsList } from "../components/news/news-pages";
 import { NEWS, newsArticle } from "../news";
 
@@ -105,6 +106,21 @@ export async function BaseProductPage({ params }: { params: Promise<{ id: string
   if (!session) redirect(CT_CONFIG.loginPath);
   const { id } = await params;
   return <BaseProductView baseId={id} />;
+}
+
+/** Studio 3D (asked 2026-12-15): src/app/studios/page.tsx → export { StudiosPage as default }. */
+export async function StudiosPage() {
+  const session = await ctSession();
+  if (!session) redirect(CT_CONFIG.loginPath);
+  return <StudiosView />;
+}
+
+/** src/app/studios/[id]/page.tsx → export { StudioPage as default }. */
+export async function StudioPage({ params }: { params: Promise<{ id: string }> }) {
+  const session = await ctSession();
+  if (!session) redirect(CT_CONFIG.loginPath);
+  const { id } = await params;
+  return <StudioView studioId={id} />;
 }
 
 /** The team's guide (asked 2026-11-07): src/app/huong-dan/page.tsx → export { CustomizeGuidePage as default }. */

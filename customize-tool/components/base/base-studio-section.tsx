@@ -135,7 +135,7 @@ function NewStudio({ onCreated }: { onCreated: (s: CtStudio) => void | Promise<v
   );
 }
 
-function StudioPanel({ studioId, products, onMockup }: { studioId: string; products: ProductRef[]; onMockup: () => void }) {
+export function StudioPanel({ studioId, products, onMockup }: { studioId: string; products: ProductRef[]; onMockup: () => void }) {
   const [detail, setDetail] = useState<CtStudioDetail | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [aspect, setAspect] = useState(0.8);

@@ -53,7 +53,7 @@ export async function renderShot(s: CtSession, studioId: string, shotId: string)
   if (open) return NextResponse.json({ job: open, queued: false });
   const { data: studio } = await s.supabase.from(CT_TABLES.studios).select("*").eq("id", studioId).maybeSingle<CtStudio>();
   if (!studio) return jsonError("Không tìm thấy studio", 404);
-  const input = { studio: { id: studio.id, name: studio.name, kind: studio.kind, blend_url: studio.blend_url, config: studio.config }, shot: { id: shot.id, name: shot.name, camera: shot.camera, seed: shot.seed } };
+  const input = { studio: { id: studio.id, name: studio.name, kind: studio.kind, blend_url: studio.blend_url, config: studio.config, edits: studio.edits ?? [] }, shot: { id: shot.id, name: shot.name, camera: shot.camera, seed: shot.seed } };
   const { data: job, error } = await s.supabase
     .from(CT_TABLES.renderJobs)
     .insert({ user_id: s.user.id, kind: "template", studio_id: studioId, shot_id: shotId, input })
@@ -71,7 +71,7 @@ export async function buildStudioScene(s: CtSession, studioId: string): Promise<
   const { data: open } = await s.supabase.from(CT_TABLES.renderJobs).select("*").eq("studio_id", studioId).eq("kind", "scene").in("status", OPEN).limit(1).maybeSingle<CtRenderJob>();
   if (open) return NextResponse.json({ job: open, queued: false });
   const seed = studio.config.glb_seed ?? studio.config.seeds?.[0] ?? 1;
-  const input = { studio: { id: studio.id, name: studio.name, kind: studio.kind, config: studio.config }, seed };
+  const input = { studio: { id: studio.id, name: studio.name, kind: studio.kind, config: studio.config, edits: studio.edits ?? [] }, seed };
   const { data: job, error } = await s.supabase.from(CT_TABLES.renderJobs).insert({ user_id: s.user.id, kind: "scene", studio_id: studioId, input }).select("*").single<CtRenderJob>();
   if (error) return jsonError(error.message, 500);
   return NextResponse.json({ job, queued: true }, { status: 201 });
@@ -217,7 +217,12 @@ export function workerDone(authorization: string | null, id: string, raw: unknow
       const files = obj(result.files);
       const { data: st } = await db.from(CT_TABLES.studios).select("config").eq("id", job.studio_id).maybeSingle<{ config: Record<string, unknown> }>();
       const config = { ...(st?.config ?? {}), ...(result.blanket ? { blanket: result.blanket } : {}), glb_seed: Number(obj(job.input).seed ?? 1) };
-      await db.from(CT_TABLES.studios).update({ blend_url: files.blend ?? null, glb_url: files.glb ?? null, config }).eq("id", job.studio_id);
+      const patch: Record<string, unknown> = { blend_url: files.blend ?? null, glb_url: files.glb ?? null, config };
+      // Migration 050: the scene's objects (names an agent can edit) and the files' sizes.
+      if (Array.isArray(result.objects)) patch.objects = result.objects.slice(0, 300);
+      const bytes = (v: unknown) => (typeof v === "number" && v > 0 ? v : undefined);
+      patch.files_bytes = { blend: bytes(result.blend_bytes), glb: bytes(result.glb_bytes) };
+      await db.from(CT_TABLES.studios).update(patch).eq("id", job.studio_id);
     }
     return NextResponse.json({ ok: true });
   });

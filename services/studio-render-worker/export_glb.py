@@ -39,6 +39,20 @@ if bl:
     hi = Vector((max(p.x for p in pts), max(p.y for p in pts), max(p.z for p in pts)))
     info["blanket"] = {"center": [round(v, 4) for v in (lo + hi) / 2], "size": [round(v, 4) for v in hi - lo]}
 
+# The scene's objects (migration 050): what an agent / the Studio 3D page names in an edit.
+objs = []
+for o in sc.objects:
+    if o.type not in {"MESH", "EMPTY", "CURVE"} or len(objs) >= 300:
+        continue
+    objs.append({
+        "name": o.name,
+        "type": o.type,
+        "location": [round(v, 3) for v in o.matrix_world.translation],
+        "size": [round(v, 3) for v in o.dimensions],
+        **({"parent": o.parent.name} if o.parent else {}),
+    })
+info["objects"] = objs
+
 bpy.ops.export_scene.gltf(
     filepath=out,
     export_format="GLB",

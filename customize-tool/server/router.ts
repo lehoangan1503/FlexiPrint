@@ -353,12 +353,16 @@ async function route(req: NextRequest, path: string[]): Promise<NextResponse> {
   if (head === "presets" && !id && method === "GET") return lib.listPresets(session, req.nextUrl.searchParams.get("kind"));
 
   // Studio 3D (server/studios.ts).
+  if (head === "studios" && !id && method === "GET" && req.nextUrl.searchParams.get("full") === "1") return studios.listStudioSummaries(session);
+  if (head === "studios" && id === "find" && !sub && method === "GET") return studios.findStudio(session, req.nextUrl.searchParams.get("q") ?? "");
   if (head === "studios" && !id && method === "GET") return studios.listStudios(session, req.nextUrl.searchParams.get("base"));
   if (head === "studios" && !id && method === "POST") return studios.createStudio(session, await readJson<unknown>(req));
   if (head === "studios" && id && UUID.test(id)) {
     if (!sub && method === "GET") return studios.getStudio(session, id);
     if (!sub && method === "PATCH") return studios.updateStudio(session, id, await readJson<unknown>(req));
     if (!sub && method === "DELETE") return studios.deleteStudio(session, id);
+    if (sub === "duplicate" && !path[3] && method === "POST") return studios.duplicateStudio(session, id, await readJson<unknown>(req));
+    if (sub === "edits" && !path[3] && method === "PUT") return studios.setStudioEdits(session, id, await readJson<unknown>(req));
     if (sub === "shots" && !path[3] && method === "POST") return studios.createShot(session, id, await readJson<unknown>(req));
     if (sub === "shots" && path[3] && UUID.test(path[3]) && !path[4] && method === "PATCH") return studios.updateShot(session, id, path[3], await readJson<unknown>(req));
     if (sub === "shots" && path[3] && UUID.test(path[3]) && !path[4] && method === "DELETE") return studios.deleteShot(session, id, path[3]);

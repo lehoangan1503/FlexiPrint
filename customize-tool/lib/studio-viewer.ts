@@ -7,7 +7,7 @@
 import * as THREE from "three";
 import { GLTFLoader } from "three/examples/jsm/loaders/GLTFLoader.js";
 import { OrbitControls } from "three/examples/jsm/controls/OrbitControls.js";
-import { blenderToThree, lensToVfov, roundVec, threeToBlender, type Vec3 } from "./studio-camera";
+import { blenderToThree, defaultUp, lensToVfov, roundVec, threeToBlender, type Vec3 } from "./studio-camera";
 
 export interface StudioViewCamera {
   position: Vec3;
@@ -122,9 +122,12 @@ export function createStudioViewer(canvas: HTMLCanvasElement): StudioViewer {
       controls.update();
       if (c.position || c.target || c.up) {
         roll = 0;
-        if (c.up) {
+        // A shot saved without an up is shown the way the render machine films it (Blender's default roll), so the
+        // viewer never promises a framing Blender will not make.
+        const upB = c.up ?? (c.position && c.target ? defaultUp(c.position, c.target) : undefined);
+        if (upB) {
           // Roll = the angle from the controls' own up to the wanted up, around the viewing direction.
-          const want = new THREE.Vector3(...blenderToThree(c.up));
+          const want = new THREE.Vector3(...blenderToThree(upB));
           const fwd = new THREE.Vector3(0, 0, -1).applyQuaternion(camera.quaternion);
           const own = new THREE.Vector3(0, 1, 0).applyQuaternion(camera.quaternion);
           want.addScaledVector(fwd, -want.dot(fwd)).normalize();

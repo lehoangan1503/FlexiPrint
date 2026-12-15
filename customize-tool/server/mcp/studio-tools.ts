@@ -35,7 +35,7 @@ const STUDIO_FIELDS = {
   kind: { type: "string", description: "room (a whole room) or prop (only a bed / sofa / rack)." },
   blend_url: { type: "string", description: "The .blend on R2 (https)." },
   glb_url: { type: "string", description: "The light .glb for the web viewer (https)." },
-  config: { type: "object", description: "{place: bed|sofa|rack, bedstyle?, size: 60x80|50x60|30x40, fabric: fleece|sherpa, seeds?: number[], notes?}" },
+  config: { type: "object", description: "{place: bed | sofa (draped over the backrest) | rack | table (spread on a wooden table) | fold (folded stack on a bench), bedstyle? (place bed): auto|flat|fold|corner|skew, size: 60x80|50x60|30x40, fabric: fleece|sherpa, seeds?: number[], notes?}" },
 };
 
 const MOVE_ARGS = {

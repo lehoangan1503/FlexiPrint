@@ -93,6 +93,7 @@ function NewStudio({ onCreated }: { onCreated: (s: CtStudio) => void | Promise<v
   const [place, setPlace] = useState("bed");
   const [size, setSize] = useState("60x80");
   const [fabric, setFabric] = useState("sherpa");
+  const [bedstyle, setBedstyle] = useState("auto");
   const [busy, setBusy] = useState(false);
   if (!open)
     return (
@@ -103,7 +104,10 @@ function NewStudio({ onCreated }: { onCreated: (s: CtStudio) => void | Promise<v
   return (
     <div className="flex w-full flex-wrap items-center gap-1.5 rounded-md border p-2">
       <CtInput value={name} onChange={(e) => setName(e.target.value)} className="w-48" aria-label="Tên studio" />
-      <CtSelect<string> value={place} onChange={setPlace} options={[{ value: "bed", label: "Trên giường" }, { value: "sofa", label: "Trên sofa" }, { value: "rack", label: "Trên giá treo" }]} />
+      <CtSelect<string> value={place} onChange={setPlace} ariaLabel="Chỗ đặt chăn" options={[{ value: "bed", label: "Trên giường" }, { value: "sofa", label: "Vắt lưng sofa" }, { value: "rack", label: "Trên giá treo" }, { value: "table", label: "Trải trên bàn gỗ" }, { value: "fold", label: "Gập chồng trên ghế băng" }]} />
+      {place === "bed" && (
+        <CtSelect<string> value={bedstyle} onChange={setBedstyle} ariaLabel="Kiểu trải giường" options={[{ value: "auto", label: "Trải tự nhiên" }, { value: "flat", label: "Trải phẳng" }, { value: "fold", label: "Gập cuối giường" }, { value: "corner", label: "Lật góc" }, { value: "skew", label: "Xéo" }]} />
+      )}
       <CtSelect<string> value={size} onChange={setSize} options={["60x80", "50x60", "30x40"].map((v) => ({ value: v, label: `Chăn ${v}` }))} />
       <CtSelect<string> value={fabric} onChange={setFabric} options={[{ value: "sherpa", label: "Sherpa" }, { value: "fleece", label: "Fleece" }]} />
       <CtButton
@@ -113,7 +117,7 @@ function NewStudio({ onCreated }: { onCreated: (s: CtStudio) => void | Promise<v
         onClick={async () => {
           setBusy(true);
           try {
-            const s = await studioApi.create({ name: name.trim(), kind: "room", config: { place, size, fabric, seeds: [1] } });
+            const s = await studioApi.create({ name: name.trim(), kind: "room", config: { place, size, fabric, ...(place === "bed" ? { bedstyle } : {}), seeds: [1] } });
             await studioApi.build(s.id);
             await onCreated(s);
             setOpen(false);

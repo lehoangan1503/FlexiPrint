@@ -242,8 +242,14 @@ export async function finishStudioJob(db: Db, job: CtRenderJob, result: Record<s
     files_bytes: { blend: bytes(result.blend_bytes) ?? bytes(inp.blend_bytes), glb: bytes(result.glb_bytes) },
     objects: Array.isArray(result.objects) ? result.objects : [],
     blanket: result.blanket ?? null,
-    meta: agent ? { preview: files.preview, log: files.log, summary: text(result.summary, 4000), model: inp.model, description: inp.description, mode: inp.mode } : {},
+    meta: agent
+      ? { preview: files.preview, log: files.log, summary: text(result.summary, 4000), model: inp.model, model_id: result.model_id ?? null, description: inp.description, mode: inp.mode,
+          warnings: Array.isArray(result.warnings) ? result.warnings.slice(0, 20) : [], print_coverage: result.print_coverage ?? null, minutes: result.minutes ?? null, turns: result.turns ?? null }
+      : {},
   });
+  // The agent tells which mesh / material carries the print — the studio follows it.
+  if (agent && typeof result.print_object === "string" && result.print_object)
+    await db.from(CT_TABLES.studios).update({ print_object: text(result.print_object, 63), print_material: text(result.print_material, 63) || "front" }).eq("id", job.studio_id);
   if (!agent || !Array.isArray(result.cameras)) return;
   const { data: have } = await db.from(CT_TABLES.studioShots).select("name").eq("studio_id", job.studio_id);
   const names = new Set(((have ?? []) as Array<{ name: string }>).map((h) => h.name.toLowerCase()));

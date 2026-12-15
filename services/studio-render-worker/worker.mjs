@@ -64,6 +64,10 @@ const FFMPEG = E.FFMPEG ?? "C:\\tools\\ffmpeg\\bin\\ffmpeg.exe";
 const LEASE = 300;
 const AGENT = E.STUDIO_AGENT ?? "C:\\studio-agent\\run.cmd";
 const AGENT_TIMEOUT = Number(E.AGENT_TIMEOUT_MIN ?? 45) * 60_000;
+// The agent runs as the Windows user «studioagent», which may only read/write C:\studio-agent\jobs → the jobdir lives there.
+const AGENT_JOBS = E.STUDIO_AGENT_JOBS ?? join(dirname(AGENT), "jobs");
+// run.cmd busy with another job → back to the queue (no attempt spent) and no design_studio claims for a while.
+let agentBusyUntil = 0;
 
 const log = (...a) => console.log(new Date().toISOString(), ...a);
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -218,8 +222,8 @@ async function runTemplate(job, dir, setStop) {
 async function runFileTemplate(job, dir, setStop, camFile, camName, white) {
   const { studio, shot } = job.input;
   if (!studio.blend_url) throw new Error("Studio chưa có file .blend");
-  const tplPy = join(SCRIPTS, "studio_tpl.py");
-  if (!existsSync(tplPy)) throw new Error("Máy dựng chưa có scripts/studio_tpl.py (blender_mockup) — chưa dựng được khung mẫu cho studio file nạp / agent");
+  const tplPy = [join(SCRIPTS, "studio_tpl.py"), join(dirname(AGENT), "studio_tpl.py")].find((p) => existsSync(p));
+  if (!tplPy) throw new Error("Máy dựng chưa có studio_tpl.py (blender_mockup) — chưa dựng được khung mẫu cho studio file nạp / agent");
   const blend = join(dir, "studio.blend");
   await download(studio.blend_url, blend);
   const args = [blend, "-P", tplPy, "--",
@@ -231,9 +235,16 @@ async function runFileTemplate(job, dir, setStop, camFile, camName, white) {
     await writeFile(f, JSON.stringify(studio.edits));
     args.push("--edits-json", f);
   }
-  const run = blender(args);
+  let tplErr = null;
+  const run = blender(args, (line) => {
+    if (line.startsWith("TPL_ERROR")) tplErr = line.slice(9).trim();
+  });
   setStop(run.stop);
-  const tail = await run.done;
+  const tail = await run.done.catch((e) => {
+    if (tplErr) throw Object.assign(new Error(`File studio không đúng quy ước: ${tplErr}`), { log: e.log });
+    throw e;
+  });
+  if (tplErr) throw Object.assign(new Error(`File studio không đúng quy ước: ${tplErr}`), { log: tail });
   const files = {};
   for (const [key, file] of [["image", `t_${camName}.png`], ["light", `t_${camName}_light.png`], ["uv", `t_${camName}_uv.png`]]) {
     const p = join(dir, file);
@@ -318,16 +329,23 @@ async function runDesign(job, dir, setStop) {
   } catch {
     /* none */
   }
+  if (code === 1 && /đang bận/.test(stdout) && !res?.ok) throw Object.assign(new Error("Agent dựng đang bận một việc khác — trả lại hàng đợi"), { log: stdout.slice(-2000), requeue: true });
   if (!res) throw Object.assign(new Error(`Agent dừng (mã ${code}) mà không có out\\result.json`), { log: logTail });
   if (!res.ok) throw Object.assign(new Error(`Agent báo không xong: ${String(res.error ?? res.summary ?? "không rõ").slice(0, 600)}`), { log: logTail });
   const blend = join(out, "studio.blend");
   if (!existsSync(blend)) throw Object.assign(new Error("Agent báo xong nhưng không có out\\studio.blend"), { log: logTail });
-  const { glb, info, tail } = await exportGlb(blend, dir, inp.studio?.print_object, setStop);
+  const printObject = res.print_object || inp.studio?.print_object || "blanket";
+  const { glb, info, tail } = await exportGlb(blend, dir, printObject, setStop);
   const files = { blend: await upload(job.id, blend, "studio.blend"), glb: await upload(job.id, glb, "studio.glb") };
   if (existsSync(join(out, "preview.png"))) files.preview = await upload(job.id, join(out, "preview.png"), "preview.png");
   if (existsSync(logFile)) files.log = await upload(job.id, logFile, "agent.log");
   return {
-    result: { files, summary: res.summary ?? "", cameras: Array.isArray(res.cameras) ? res.cameras : [], blanket: info?.blanket ?? null, glb_bytes: info?.glb_bytes ?? null, blend_bytes: statSync(blend).size, objects: info?.objects ?? null },
+    result: {
+      files, summary: res.summary ?? "", cameras: Array.isArray(res.cameras) ? res.cameras : [],
+      print_object: printObject, print_material: res.print_material || inp.studio?.print_material || "front",
+      warnings: Array.isArray(res.warnings) ? res.warnings : [], print_coverage: res.print_coverage ?? null,
+      model_id: res.model ?? null, minutes: res.minutes ?? null, turns: res.turns ?? null,
+      blanket: info?.blanket ?? null, glb_bytes: info?.glb_bytes ?? null, blend_bytes: statSync(blend).size, objects: info?.objects ?? null },
     log: `${logTail.slice(-6000)}\n---\n${tail.slice(-1500)}`,
   };
 }
@@ -421,7 +439,7 @@ async function runScene(job, dir, setStop) {
 }
 
 async function work(job) {
-  const dir = join(WORK, job.id);
+  const dir = join(job.kind === "design_studio" ? AGENT_JOBS : WORK, job.id);
   await mkdir(dir, { recursive: true });
   let stop = () => {};
   let cancelled = false;
@@ -447,8 +465,9 @@ async function work(job) {
     log("xong", job.id);
   } catch (e) {
     if (cancelled) return;
-    log("hỏng", job.id, e.message);
-    await api(`jobs/${job.id}/fail`, { worker: NAME, error: e.message, log: e.log ?? "", retry: false }).catch((x) => log("báo hỏng lỗi", x.message));
+    log(e.requeue ? "trả lại" : "hỏng", job.id, e.message);
+    if (e.requeue) agentBusyUntil = Date.now() + 3 * 60_000;
+    await api(`jobs/${job.id}/fail`, { worker: NAME, error: e.message, log: e.log ?? "", retry: false, requeue: e.requeue === true }).catch((x) => log("báo hỏng lỗi", x.message));
   } finally {
     clearInterval(beat);
     clearTimeout(killer);
@@ -457,7 +476,7 @@ async function work(job) {
 }
 
 // design_studio only once the agent is installed (blender_mockup): until then those jobs wait in the queue.
-const KINDS = ["template", "scene", "apply", "video", "import", ...(existsSync(AGENT) ? ["design_studio"] : [])];
+const kinds = () => ["template", "scene", "apply", "video", "import", ...(existsSync(AGENT) && Date.now() > agentBusyUntil ? ["design_studio"] : [])];
 
 async function main() {
   if (!TOKEN) throw new Error("Thiếu CT_RENDER_WORKER_TOKEN");
@@ -475,7 +494,7 @@ async function main() {
       continue;
     }
     try {
-      job = (await api("claim", { worker: NAME, kinds: KINDS, lease_seconds: LEASE }))?.job ?? null;
+      job = (await api("claim", { worker: NAME, kinds: kinds(), lease_seconds: LEASE }))?.job ?? null;
       if (job) {
         log("nhận", job.id, job.kind, basename(job.input?.shot?.name ?? ""));
         await work(job);

@@ -99,7 +99,7 @@ export function NewStudioChoice({
     {
       v: "agent",
       title: "Mô tả để agent dựng",
-      hint: "Viết cảnh muốn có, AI dựng phòng trong Blender (tối đa ~45 phút).",
+      hint: "Viết cảnh muốn có, AI dựng phòng trong Blender (thường 7–10 phút, tối đa 45).",
       icon: <Bot className="h-4 w-4" />,
     },
     {
@@ -237,7 +237,7 @@ export function AgentForm({
         )}
       </div>
       <p className="text-xs text-foreground/75">
-        Agent chỉ dựng cảnh Blender, chạy một lần (tối đa ~45 phút), xong thành{" "}
+        Agent chỉ dựng cảnh Blender, chạy một lần (thường 7–10 phút, tối đa 45), xong thành{" "}
         {studio ? "bản mới của studio này" : "bản 1 của studio mới"} kèm các góc
         máy gợi ý.
       </p>

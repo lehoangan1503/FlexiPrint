@@ -16,7 +16,7 @@
  *   POST   render-worker/jobs/:id/beat      { worker, lease_seconds?, log? } → { ok, cancelled }
  *   POST   render-worker/jobs/:id/files     multipart: file, name (worker) → { url }   ≤ 200 MB, under the job's folder
  *   POST   render-worker/jobs/:id/done      { worker, result: { files: {name: url}, ... }, log? } → { ok }
- *   POST   render-worker/jobs/:id/fail      { worker, error, log?, retry? } → { ok }   retry = back in the queue
+ *   POST   render-worker/jobs/:id/fail      { worker, error, log?, retry?, requeue? } → { ok }   retry = back in the queue; requeue = also not counted
  *
  * Kinds import (an uploaded .blend → .glb + objects) and design_studio (the studio agent) end as a studio version —
  * server/studio-versions.ts (migration 051).
@@ -252,13 +252,15 @@ export function workerFail(authorization: string | null, id: string, raw: unknow
     const job = await heldJob(db, id, clipText(b.worker, 80) ?? "");
     if (!job) return jsonError("Job không do worker này giữ", 409);
     const error = clipText(b.error, 2000) ?? "Lỗi không rõ";
-    const retry = b.retry === true && job.attempts < job.max_attempts;
+    // requeue: the worker could not start it (the studio agent busy) → pending again, the attempt not counted.
+    const requeue = b.requeue === true;
+    const retry = requeue || (b.retry === true && job.attempts < job.max_attempts);
     const patch = retry
-      ? { status: "pending", error, log: clipText(b.log, 20000) ?? job.log, worker: null, lease_until: null }
+      ? { status: "pending", error, ...(requeue ? { attempts: Math.max(0, job.attempts - 1) } : {}), log: clipText(b.log, 20000) ?? job.log, worker: null, lease_until: null }
       : { status: "failed", error, log: clipText(b.log, 20000) ?? job.log, finished_at: new Date().toISOString(), lease_until: null };
     const upd = await db.from(CT_TABLES.renderJobs).update(patch).eq("id", id);
     if (upd.error) return jsonError(upd.error.message, 500);
     if (job.shot_id && job.kind === "template") await db.from(CT_TABLES.studioShots).update(retry ? { status: "pending" } : { status: "failed", error }).eq("id", job.shot_id);
-    return NextResponse.json({ ok: true, retry });
+    return NextResponse.json({ ok: true, retry, requeue });
   });
 }

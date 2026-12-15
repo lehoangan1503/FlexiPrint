@@ -301,7 +301,9 @@ async function runDesign(job, dir, setStop) {
   const out = join(dir, "out");
   await mkdir(out, { recursive: true });
   await writeFile(join(dir, "in.json"), JSON.stringify({
-    mode: inp.mode, target: inp.target ?? "both", description: inp.description, model: inp.model, note: inp.note ?? "", job_id: job.id,
+    mode: inp.mode, target: inp.target ?? "both",
+    // The print mesh of the source studio: the runner splits an old whole-studio file by it (subject = that mesh).
+    print_object: inp.print_object ?? inp.studio?.print_object ?? "blanket", print_material: inp.print_material ?? inp.studio?.print_material ?? "front", description: inp.description, model: inp.model, note: inp.note ?? "", job_id: job.id,
   }, null, 2));
   // Parts (contract «Chủ thể và bối cảnh»): new + scene.blend = new subject in a kept scene; new + subject.blend = new
   // scene round a kept subject; both = compose; edit + in.blend + target = change only that part.

@@ -219,7 +219,7 @@ export async function designStudio(s: CtSession, raw: unknown): Promise<NextResp
   const target: CtAgentTarget = sceneFrom && subjectFrom ? "compose" : sceneFrom ? "subject" : subjectFrom ? "scene" : "both";
   const a = agentArgs(target === "compose" ? { ...b0, description: text(b0.description, 4000) || "Ghép chủ thể vào bối cảnh, đặt tự nhiên." } : b0);
   if (typeof a === "string") return jsonError(a, 400);
-  const from: { scene_blend?: string; subject_blend?: string; scene_from?: { id: string; name: string }; subject_from?: { id: string; name: string } } = {};
+  const from: { print_object?: string; print_material?: string; scene_blend?: string; subject_blend?: string; scene_from?: { id: string; name: string }; subject_from?: { id: string; name: string } } = {};
   if (sceneFrom) {
     const p = await partsOf(s.supabase, sceneFrom, "lấy bối cảnh");
     if (typeof p === "string") return jsonError(p, 404);
@@ -234,7 +234,7 @@ export async function designStudio(s: CtSession, raw: unknown): Promise<NextResp
   const name = await freeName(s.supabase, text(b0.name, 160) || label);
   const { data: studio, error } = await s.supabase
     .from(CT_TABLES.studios)
-    .insert({ user_id: s.user.id, name, kind: "room", config: { notes: a.description }, source: "agent" })
+    .insert({ user_id: s.user.id, name, kind: "room", config: { notes: a.description }, source: "agent", ...(from.print_object ? { print_object: from.print_object, print_material: from.print_material ?? "front" } : {}) })
     .select("*")
     .single<CtStudio>();
   if (error) return jsonError(error.message, 500);

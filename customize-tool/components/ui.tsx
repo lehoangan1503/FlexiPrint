@@ -11,7 +11,7 @@ import * as DialogPrimitive from "@radix-ui/react-dialog";
 import * as SelectPrimitive from "@radix-ui/react-select";
 import * as CheckboxPrimitive from "@radix-ui/react-checkbox";
 import * as TooltipPrimitive from "@radix-ui/react-tooltip";
-import { Check, ChevronDown, ChevronLeft, ChevronRight, ExternalLink, X } from "lucide-react";
+import { Check, ChevronDown, ChevronLeft, ChevronRight, Download, ExternalLink, X } from "lucide-react";
 import { twMerge } from "tailwind-merge";
 
 /** Class joiner; later classes win over conflicting earlier ones (`w-full` + `w-64` → `w-64`). */
@@ -19,7 +19,7 @@ export function cx(...parts: Array<string | false | null | undefined>): string {
   return twMerge(parts.filter(Boolean).join(" "));
 }
 
-type ButtonVariant = "primary" | "outline" | "ghost" | "danger" | "subtle";
+type ButtonVariant = "primary" | "outline" | "ghost" | "danger" | "subtle" | "accent" | "confirm" | "soft-danger";
 type ButtonSize = "sm" | "md" | "icon";
 
 export interface CtButtonProps extends React.ButtonHTMLAttributes<HTMLButtonElement> {
@@ -34,6 +34,12 @@ const VARIANT: Record<ButtonVariant, string> = {
   ghost: "bg-transparent hover:bg-accent",
   danger: "bg-destructive text-destructive-foreground hover:opacity-90",
   subtle: "bg-muted hover:bg-accent",
+  /** The ONE run button of a block (asked 2026-12-15: one accent-coloured main action). */
+  accent: "bg-sky-600 text-white shadow-sm hover:bg-sky-700 dark:bg-sky-500 dark:text-sky-950 dark:hover:bg-sky-400",
+  /** Keep / accept ("Đưa vào mockup"). */
+  confirm: "border border-emerald-600/40 bg-emerald-50 text-emerald-800 hover:bg-emerald-100 dark:border-emerald-400/40 dark:bg-emerald-950 dark:text-emerald-200 dark:hover:bg-emerald-900",
+  /** Drop / delete, light. */
+  "soft-danger": "border border-red-600/30 bg-red-50 text-red-700 hover:bg-red-100 dark:border-red-400/40 dark:bg-red-950 dark:text-red-200 dark:hover:bg-red-900",
 };
 
 const SIZE: Record<ButtonSize, string> = {
@@ -576,6 +582,11 @@ export function CtLightbox({
             {img && (
               <a href={img.url} target="_blank" rel="noreferrer" className="ml-auto flex shrink-0 items-center gap-1 rounded px-2 py-1 hover:bg-white/15" title="Mở ảnh gốc ở tab mới">
                 <ExternalLink className="h-4 w-4" /> Ảnh gốc
+              </a>
+            )}
+            {img && (
+              <a href={img.url} download className="flex shrink-0 items-center gap-1 rounded px-2 py-1 hover:bg-white/15" title="Tải ảnh về máy">
+                <Download className="h-4 w-4" /> Tải
               </a>
             )}
             <DialogPrimitive.Close className={cx("shrink-0 rounded p-1.5 hover:bg-white/15", !img && "ml-auto")} aria-label="Đóng">

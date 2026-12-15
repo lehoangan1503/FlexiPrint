@@ -745,7 +745,7 @@ export function AiMockupsPanel(props: AiMockupsPanelProps) {
                   <Loader2 className="h-3.5 w-3.5 animate-spin" /> AI đang tạo {running.length} ảnh…
                 </span>
               )}
-              <button className="ml-auto rounded p-1 text-muted-foreground hover:bg-accent" onClick={() => void loadJobs()} title="Tải lại">
+              <button className="ml-auto rounded p-1.5 text-muted-foreground hover:bg-accent" onClick={() => void loadJobs()} title="Tải lại">
                 <RefreshCw className="h-3.5 w-3.5" />
               </button>
             </div>

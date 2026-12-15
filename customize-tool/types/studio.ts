@@ -57,6 +57,8 @@ export interface CtStudioShot {
   /** The Blender template's files once rendered (image, light, uv urls). */
   template: Record<string, string>;
   error: string | null;
+  /** The shot's own GPT relight prompt (migration 048); null = the system default. */
+  relight_prompt?: string | null;
   created_at: string;
   updated_at: string;
 }

@@ -219,6 +219,8 @@ export async function updateShot(s: CtSession, studioId: string, shotId: string,
     }
     if (b.camera !== undefined) patch.camera = normalizeCamera(b.camera);
     if (b.seed !== undefined) patch.seed = seedOf(b.seed);
+    // The shot's GPT relight prompt (every product tried on it uses it); null / "" = back to the system default.
+    if (b.relight_prompt !== undefined) patch.relight_prompt = text(b.relight_prompt, 4000) || null;
     if (!Object.keys(patch).length) return jsonError("Không có gì để sửa", 400);
     // A new camera or seed makes the rendered template stale: it is rendered again.
     if (patch.camera || patch.seed !== undefined) Object.assign(patch, { status: "new", template: {}, error: null });

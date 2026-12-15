@@ -132,6 +132,10 @@ flexiprint_save_files (urls → a folder).
   a GPT-relit photo with the Blender print face pasted back ("… · ánh sáng GPT", one paid image call — only when asked).
   Web: base page → Studio 3D → a ready shot → "Dán design". wait_render_job → result.mockup / relight_url.
   A loose design (not a product yet): studio_mockup {studio_id, shot_id, design_url} — the picture stays on the job.
+  Try first (since 2026-12-15, the product page → "Mockup Studio 3D"): studio_mockup {…, product_id, trial: true,
+  relight: true, prompt?} → Blender + GPT pictures on the job only; studio_relight_again {job_id, prompt} redoes GPT;
+  adopt_studio_trial {job_id, pick: blender|relight} puts one into the product's mockups. Relight prompt levels:
+  prompt (this try) → the shot's relight_prompt (update_studio_shot) → system default. Each GPT picture = 1 quota call.
   camera.up = the frame's up (roll). Keep it when copying a camera; omit it only for a fresh camera you made.
 - Studio video (since 2026-12-14): words, never keyframes. plan_camera_move {studio_id, from_shot, kind | text,
   to_shot?, seconds?, fps?, amount?} → the plan + first/last camera; tell the user what it will do, then

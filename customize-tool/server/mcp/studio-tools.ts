@@ -9,7 +9,8 @@
  *
  *   render_studio_shot · list_render_jobs · get_render_job · wait_render_job · cancel_render_job   (queue, server/render-jobs.ts)
  *
- *   studio_mockup   a product's design on a shot (+ GPT relight) → product mockups (server/studio-mockups.ts)
+ *   studio_mockup   a product's design on a shot (+ GPT relight) → product mockups or a trial (server/studio-mockups.ts)
+ *   studio_relight_again · adopt_studio_trial   trials on the product page
  *
  *   plan_camera_move / render_camera_move   video by words from saved shots (server/studio-videos.ts)
  */
@@ -109,7 +110,7 @@ export const CT_MCP_STUDIO_TOOLS: CtMcpTool[] = [
     description: "Rename a shot or change its camera / seed (a changed camera or seed sets it back to status new: rendered again).",
     inputSchema: {
       type: "object",
-      properties: { ...OPT_TASK_ARG, ...STUDIO_ARG, shot_id: { type: "string", description: "From get_studio." }, name: { type: "string", description: "New name." }, ...CAMERA_ARG, seed: { type: "integer", description: "New cloth seed." } },
+      properties: { ...OPT_TASK_ARG, ...STUDIO_ARG, shot_id: { type: "string", description: "From get_studio." }, name: { type: "string", description: "New name." }, ...CAMERA_ARG, seed: { type: "integer", description: "New cloth seed." }, relight_prompt: { type: "string", description: "The shot's own GPT relight prompt, used for every product tried on it (\"\" = back to the system default)." } },
       required: ["studio_id", "shot_id"],
     },
     callers: ["agent", "user"],
@@ -145,7 +146,7 @@ export const CT_MCP_STUDIO_TOOLS: CtMcpTool[] = [
       "Lay a product's design on a saved shot whose template is ready (shot status ready): the render machine pastes the design on the blanket's print face exactly (~1 min incl. queue), the picture is added to the product's mockups as \"Studio 3D · <shot>\". relight: true also has GPT redraw the light as a real photo on the Flexi server (one gpt-image call, ~1–3 min) and pastes the Blender print face back over it — a second mockup \"… · ánh sáng GPT\". Answers the job: wait_render_job, then its result has mockup (url) and relight (running | done | failed: …, relight_url).",
     inputSchema: {
       type: "object",
-      properties: { ...OPT_TASK_ARG, ...STUDIO_ARG, shot_id: { type: "string", description: "A ready shot (get_studio)." }, product_id: { type: "string", description: "The product (kind product) whose design to lay. Or give design_url instead." }, design_url: { type: "string", description: "Try a loose design picture (https url of a PNG/JPEG) instead of a product — the result stays on the job only (result.mockup), no product's Mockups." }, relight: { type: "boolean", description: "Also make the GPT-relit photo (uses image quota)." } },
+      properties: { ...OPT_TASK_ARG, ...STUDIO_ARG, shot_id: { type: "string", description: "A ready shot (get_studio)." }, product_id: { type: "string", description: "The product (kind product) whose design to lay. Or give design_url instead." }, design_url: { type: "string", description: "Try a loose design picture (https url of a PNG/JPEG) instead of a product — the result stays on the job only (result.mockup), no product's Mockups." }, relight: { type: "boolean", description: "Also make the GPT-relit photo (uses 1 gpt-image quota call)." }, trial: { type: "boolean", description: "With product_id: keep the pictures on the job only (a try, shown on the product page under Mockup Studio 3D) — adopt_studio_trial puts one into the product's mockups. Default false (straight into mockups)." }, prompt: { type: "string", description: "A one-off GPT relight prompt for this try. Omitted: the shot's relight_prompt (update_studio_shot), else the system default. The prompt used is in the job input (prompt, prompt_level system|shot|temp)." } },
       required: ["studio_id", "shot_id"],
     },
     callers: ["agent", "user"],
@@ -157,9 +158,24 @@ export const CT_MCP_STUDIO_TOOLS: CtMcpTool[] = [
         if (!res.ok) throw new Error(`Không tải được design_url: HTTP ${res.status}`);
         design_data = `data:${res.headers.get("content-type")?.split(";")[0] || "image/png"};base64,${Buffer.from(await res.arrayBuffer()).toString("base64")}`;
       }
-      const body = args.product_id ? { product_id: idOf(args, "product_id"), relight: args.relight === true } : { design_data, relight: args.relight === true };
+      const extra = { relight: args.relight === true, trial: args.trial === true, prompt: typeof args.prompt === "string" ? args.prompt : undefined };
+      const body = args.product_id ? { product_id: idOf(args, "product_id"), ...extra } : { design_data, ...extra };
       return json(await answer(await studioMockup(await session(ctx, args), idOf(args, "studio_id"), idOf(args, "shot_id"), body)));
     },
+  },
+  {
+    name: "studio_relight_again",
+    description: "Run GPT relight again on a Studio 3D try (an apply job that already has its Blender picture), optionally with a new prompt — one gpt-image quota call, ~1–3 min. The new picture replaces result.relight_url; wait_render_job does not wait for it: poll get_render_job until result.relight is done | failed.",
+    inputSchema: { type: "object", properties: { ...OPT_TASK_ARG, job_id: { type: "string", description: "The apply job (studio_mockup)." }, prompt: { type: "string", description: "New prompt (omitted: the one the job used)." } }, required: ["job_id"] },
+    callers: ["agent", "user"],
+    run: async (ctx, args) => json(await answer(await (await import("../studio-mockups")).relightAgain(await session(ctx, args), idOf(args, "job_id"), { prompt: args.prompt }))),
+  },
+  {
+    name: "adopt_studio_trial",
+    description: "Put a Studio 3D try's picture into its product's mockups (beside the AI mockups): pick blender (raw render) or relight (the GPT picture). Twice = no duplicate.",
+    inputSchema: { type: "object", properties: { ...OPT_TASK_ARG, job_id: { type: "string", description: "The apply job made with trial: true." }, pick: { type: "string", description: "blender | relight" } }, required: ["job_id", "pick"] },
+    callers: ["agent", "user"],
+    run: async (ctx, args) => json(await answer(await (await import("../studio-mockups")).adoptTrial(await session(ctx, args), idOf(args, "job_id"), { pick: args.pick }))),
   },
   {
     name: "plan_camera_move",

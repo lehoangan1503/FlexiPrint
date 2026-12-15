@@ -27,12 +27,18 @@ export const studioApi = {
   updateShot: (studioId: string, shotId: string, body: { name?: string; camera?: CtStudioCamera }) =>
     call<{ shot: CtStudioShot }>(`studios/${studioId}/shots/${shotId}`, json("PATCH", body)).then((r) => r.shot),
   deleteShot: (studioId: string, shotId: string) => call<void>(`studios/${studioId}/shots/${shotId}`, { method: "DELETE" }),
-  mockup: (studioId: string, shotId: string, body: { product_id?: string; design_data?: string; relight: boolean }) =>
+  mockup: (studioId: string, shotId: string, body: { product_id?: string; design_data?: string; relight: boolean; trial?: boolean; prompt?: string }) =>
     call<{ job: CtRenderJob }>(`studios/${studioId}/shots/${shotId}/mockup`, json("POST", body)).then((r) => r.job),
   planMove: (studioId: string, body: MoveBody) => call<{ plan: MovePlan; label: string; aspect: number; frames: MoveCam[] }>(`studios/${studioId}/moves/plan`, json("POST", body)),
   renderMove: (studioId: string, body: MoveBody & { product_id?: string; resolution?: number }) =>
     call<{ job: CtRenderJob }>(`studios/${studioId}/moves/render`, json("POST", body)).then((r) => r.job),
   job: (id: string) => call<{ job: CtRenderJob }>(`render-jobs/${id}`).then((r) => r.job),
+  productJobs: (productId: string) => call<{ jobs: CtRenderJob[] }>(`render-jobs?product=${productId}`).then((r) => r.jobs),
+  relightAgain: (jobId: string, prompt?: string) => call<{ ok: true; prompt: string }>(`render-jobs/${jobId}/relight`, json("POST", { prompt })),
+  adopt: (jobId: string, pick: "blender" | "relight") => call<{ asset?: import("../types").CtAsset; already?: boolean }>(`render-jobs/${jobId}/adopt`, json("POST", { pick })),
+  dismiss: (jobId: string) => call<{ ok: true }>(`render-jobs/${jobId}/dismiss`, json("POST", {})),
+  setShotPrompt: (studioId: string, shotId: string, relight_prompt: string) =>
+    call<{ shot: CtStudioShot }>(`studios/${studioId}/shots/${shotId}`, json("PATCH", { relight_prompt })).then((r) => r.shot),
   jobs: (shotId: string) => call<{ jobs: CtRenderJob[] }>(`render-jobs?shot=${shotId}`).then((r) => r.jobs),
   renderShot: (studioId: string, shotId: string) => call<{ job: CtRenderJob }>(`studios/${studioId}/shots/${shotId}/render`, json("POST", {})).then((r) => r.job),
 };

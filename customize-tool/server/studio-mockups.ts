@@ -9,8 +9,15 @@
  * Both pictures are added to the product as mockups ("Studio 3D · <shot>", "… · ánh sáng GPT"), beside the AI ones
  * (chúa thượng 2026-12-14: added, not replacing) — so the base page's Mockups list shows them too.
  *
- *   POST studios/:id/shots/:shot/mockup  { product_id, relight? } → { job }   (MCP studio_mockup — same function)
- *   GET  render-jobs?shot=…              the shot's jobs; an apply job's result: { files: {image}, mockup, relight }
+ *   POST studios/:id/shots/:shot/mockup  { product_id | design_data, relight?, trial?, prompt? } → { job }   (MCP studio_mockup)
+ *   GET  render-jobs?shot=…|product=…    the jobs; an apply job's result: { files: {image}, mockup, relight, relight_url }
+ *   POST render-jobs/:id/relight         { prompt? } GPT again on the same Blender picture (MCP studio_relight_again)
+ *   POST render-jobs/:id/adopt           { pick: blender | relight } a trial picture → the product's mockups
+ *   POST render-jobs/:id/dismiss         a trial hidden from the product page
+ *
+ * Trial (chúa thượng 15/12: "từ trang sản phẩm phải có nút để thử… sau đó còn đưa vào mockup"): trial: true keeps the
+ * pictures on the job only; "Đưa vào mockup" adds the chosen one. The relight prompt: one-off prompt on the job →
+ * the shot's relight_prompt (migration 048, every product) → RELIGHT_PROMPT (system default).
  */
 
 import sharp from "sharp";
@@ -28,9 +35,8 @@ import { ctServiceClient, type CtSession } from "./supabase";
 
 const DESIGN_SIDE = 2048;
 
-export const RELIGHT_PROMPT =
-  "This is a 3D render of a room with a printed blanket. Turn it into a real professional interior photograph: natural soft daylight, realistic fabric texture, materials and soft shadows. " +
-  "Keep the exact same framing, camera angle, furniture and the blanket's shape and position. Do not redraw, change, move or recolour the printed design on the blanket.";
+export { RELIGHT_PROMPT } from "../lib/studio-prompts";
+import { RELIGHT_PROMPT } from "../lib/studio-prompts";
 
 function jsonError(message: string, status: number): NextResponse {
   return NextResponse.json({ error: message }, { status });
@@ -46,6 +52,8 @@ export async function studioMockup(s: CtSession, studioId: string, shotId: strin
   if (!productId && !file) return jsonError("Cần product_id hoặc design_data (ảnh design data:image/png|jpeg;base64,…)", 400);
   if (productId && !/^[0-9a-f-]{36}$/i.test(productId)) return jsonError("product_id không hợp lệ", 400);
   const relight = b.relight === true;
+  const trial = b.trial === true || !productId;
+  const oneOff = typeof b.prompt === "string" && b.prompt.trim() ? b.prompt.trim().slice(0, 4000) : null;
   const { data: shot } = await s.supabase.from(CT_TABLES.studioShots).select("*").eq("id", shotId).eq("studio_id", studioId).maybeSingle<CtStudioShot>();
   if (!shot) return jsonError("Không tìm thấy góc máy", 404);
   const t = shot.template;
@@ -86,7 +94,7 @@ export async function studioMockup(s: CtSession, studioId: string, shotId: strin
   const mirrored = await uvMirrored(await fetchImage(t.uv)).catch(() => false);
   if (mirrored) design = await sharp(design).flop().png().toBuffer();
   const designUrl = await ctUpload(`studios/${studioId}/${shotId}/designs/${productId || "thu"}-${Date.now()}.png`, design, "image/png");
-  const input = { template: { image: t.image, light: t.light, uv: t.uv }, design: designUrl, product_id: productId || null, product_name: product?.name ?? null, test: !productId, shot_name: shot.name, mirrored, aspect: shot.camera.aspect, relight };
+  const input = { template: { image: t.image, light: t.light, uv: t.uv }, design: designUrl, product_id: productId || null, product_name: product?.name ?? null, test: !productId, trial, prompt: oneOff ?? shot.relight_prompt ?? RELIGHT_PROMPT, prompt_level: oneOff ? "temp" : shot.relight_prompt ? "shot" : "system", shot_name: shot.name, mirrored, aspect: shot.camera.aspect, relight };
   const { data: job, error } = await s.supabase.from(CT_TABLES.renderJobs).insert({ user_id: s.user.id, kind: "apply", studio_id: studioId, shot_id: shotId, input }).select("*").single<CtRenderJob>();
   if (error) return jsonError(error.message, 500);
   return NextResponse.json({ job }, { status: 201 });
@@ -129,16 +137,16 @@ async function patchResult(db: Db, id: string, patch: Record<string, unknown>): 
  * relight asked → gpt-image + paste-back → a second mockup. Progress in the job's result (mockup, relight).
  */
 export async function finishApply(db: Db, job: CtRenderJob, image: string): Promise<void> {
-  const inp = job.input as { product_id?: string; shot_name?: string; aspect?: number; relight?: boolean; template?: { uv?: string } };
+  const inp = job.input as { product_id?: string; trial?: boolean; prompt?: string; shot_name?: string; aspect?: number; relight?: boolean; template?: { uv?: string } };
   const userId = job.user_id;
   if (!userId) return;
   const name = `Studio 3D · ${inp.shot_name ?? "góc"}`;
-  if (!inp.product_id) {
-    // A loose design tried on the shot: the pictures live on the job only, no product's Mockups.
+  if (!inp.product_id || inp.trial) {
+    // A trial (a loose design, or a product's design not yet chosen): the pictures live on the job only.
     try {
       await patchResult(db, job.id, { mockup: image, relight: inp.relight ? "running" : null });
       if (!inp.relight || !inp.template?.uv) return;
-      const lit = await relight(await fetchImage(image), await fetchImage(inp.template.uv), inp.aspect ?? 0.8);
+      const lit = await relight(await fetchImage(image), await fetchImage(inp.template.uv), inp.aspect ?? 0.8, inp.prompt);
       const url = await ctUpload(`studios/${job.studio_id}/${job.shot_id}/tests/${job.id}-relight.jpg`, lit.picture, "image/jpeg");
       await patchResult(db, job.id, { relight: "done", relight_url: url, relight_raw: lit.rawUrl });
     } catch (e) {
@@ -151,7 +159,7 @@ export async function finishApply(db: Db, job: CtRenderJob, image: string): Prom
     const a = await insertAssetAs(db, userId, { productId: inp.product_id, role: "mockup", parentId: null, generationId: null, name, data: blender, meta: {} });
     await patchResult(db, job.id, { mockup: a.url, relight: inp.relight ? "running" : null });
     if (!inp.relight || !inp.template?.uv) return;
-    const lit = await relight(blender, await fetchImage(inp.template.uv), inp.aspect ?? 0.8);
+    const lit = await relight(blender, await fetchImage(inp.template.uv), inp.aspect ?? 0.8, inp.prompt);
     const b = await insertAssetAs(db, userId, { productId: inp.product_id, role: "mockup", parentId: null, generationId: null, name: `${name} · ánh sáng GPT`, data: lit.picture, meta: {} });
     await patchResult(db, job.id, { relight: "done", relight_url: b.url, relight_raw: lit.rawUrl });
   } catch (e) {
@@ -163,13 +171,13 @@ export async function finishApply(db: Db, job: CtRenderJob, image: string): Prom
  * gpt-image redraws the Blender picture as a photo; the Blender print face goes back over it (way B): face × the
  * ratio of the two pictures' broad light (Gaussian σ = long side / 120, kept in 0.5–1.2), soft 1 px edge.
  */
-export async function relight(blender: Buffer, uvPng: Buffer, aspect: number): Promise<{ picture: Buffer; rawUrl: string }> {
+export async function relight(blender: Buffer, uvPng: Buffer, aspect: number, prompt = RELIGHT_PROMPT): Promise<{ picture: Buffer; rawUrl: string }> {
   const meta = await sharp(blender).metadata();
   const W = meta.width ?? 960;
   const H = meta.height ?? 1200;
   const ratio = `${Math.round(aspect * 1000)}:1000`;
   const dataUrl = `data:image/png;base64,${blender.toString("base64")}`;
-  const gpt = await drawImage(CT_IMAGE_MODEL, RELIGHT_PROMPT, [dataUrl], ratio);
+  const gpt = await drawImage(CT_IMAGE_MODEL, prompt || RELIGHT_PROMPT, [dataUrl], ratio);
   const rawUrl = await ctUpload(`studios/relight/${Date.now()}-${Math.random().toString(36).slice(2, 8)}.png`, gpt.data, "image/png");
   const rgb = (buf: Buffer) => sharp(buf).resize(W, H, { fit: "fill", kernel: "lanczos3" }).removeAlpha().toColourspace("srgb").raw().toBuffer();
   const [g, bl] = await Promise.all([rgb(gpt.data), rgb(blender)]);
@@ -189,4 +197,70 @@ export async function relight(blender: Buffer, uvPng: Buffer, aspect: number): P
     }
   }
   return { picture: await sharp(out, { raw: { width: W, height: H, channels: 3 } }).jpeg({ quality: 92 }).toBuffer(), rawUrl };
+}
+
+async function trialJob(s: CtSession, id: string): Promise<{ job: CtRenderJob; product: CtProduct | null } | NextResponse> {
+  const { data: job } = await s.supabase.from(CT_TABLES.renderJobs).select("*").eq("id", id).maybeSingle<CtRenderJob>();
+  if (!job || job.kind !== "apply") return jsonError("Không tìm thấy lần thử", 404);
+  const pid = (job.input as { product_id?: string | null }).product_id;
+  if (!pid) return { job, product: null };
+  const { data: product } = await s.supabase.from(CT_TABLES.products).select("*").eq("id", pid).maybeSingle<CtProduct>();
+  if (!product || (product.user_id !== s.user.id && !(await isAdmin(s)))) return jsonError("Không có quyền sửa sản phẩm này", 403);
+  return { job, product };
+}
+
+/** POST render-jobs/:id/relight { prompt? } — GPT again on the trial's Blender picture (one gpt-image call). */
+export async function relightAgain(s: CtSession, id: string, raw: unknown): Promise<NextResponse> {
+  const t = await trialJob(s, id);
+  if (t instanceof NextResponse) return t;
+  const { job } = t;
+  const r = job.result as { mockup?: string; relight?: string | null };
+  const inp = job.input as { prompt?: string; aspect?: number; template?: { uv?: string } };
+  if (!r.mockup || !inp.template?.uv) return jsonError("Lần thử chưa có ảnh Blender", 409);
+  if (r.relight === "running") return jsonError("GPT đang làm ảnh này rồi", 409);
+  const b = raw && typeof raw === "object" ? (raw as Record<string, unknown>) : {};
+  const prompt = typeof b.prompt === "string" && b.prompt.trim() ? b.prompt.trim().slice(0, 4000) : inp.prompt || RELIGHT_PROMPT;
+  const db = ctServiceClient();
+  if (!db) return jsonError("Thiếu service key", 500);
+  await db.from(CT_TABLES.renderJobs).update({ input: { ...job.input, relight: true, prompt, prompt_level: prompt === inp.prompt ? (job.input as { prompt_level?: string }).prompt_level ?? "temp" : "temp" } }).eq("id", id);
+  await patchResult(db, id, { relight: "running", relight_url: null, adopted_relight: null });
+  void (async () => {
+    try {
+      const lit = await relight(await fetchImage(r.mockup!), await fetchImage(inp.template!.uv!), inp.aspect ?? 0.8, prompt);
+      const url = await ctUpload(`studios/${job.studio_id}/${job.shot_id}/tests/${id}-relight-${Date.now()}.jpg`, lit.picture, "image/jpeg");
+      await patchResult(db, id, { relight: "done", relight_url: url, relight_raw: lit.rawUrl });
+    } catch (e) {
+      await patchResult(db, id, { relight: `failed: ${e instanceof Error ? e.message : e}` });
+    }
+  })();
+  return NextResponse.json({ ok: true, prompt }, { status: 202 });
+}
+
+/** POST render-jobs/:id/adopt { pick } — a trial picture becomes the product's mockup (beside the AI ones). */
+export async function adoptTrial(s: CtSession, id: string, raw: unknown): Promise<NextResponse> {
+  const t = await trialJob(s, id);
+  if (t instanceof NextResponse) return t;
+  if (!t.product) return jsonError("Ảnh thử file rời không thuộc sản phẩm nào", 400);
+  const b = raw && typeof raw === "object" ? (raw as Record<string, unknown>) : {};
+  const pick = b.pick === "relight" ? "relight" : "blender";
+  const r = t.job.result as { mockup?: string; relight_url?: string; adopted_blender?: string; adopted_relight?: string };
+  const src = pick === "relight" ? r.relight_url : r.mockup;
+  if (!src) return jsonError(pick === "relight" ? "Chưa có ảnh AI" : "Chưa có ảnh Blender", 409);
+  const done = pick === "relight" ? r.adopted_relight : r.adopted_blender;
+  if (done) return NextResponse.json({ asset_id: done, already: true });
+  const shotName = (t.job.input as { shot_name?: string }).shot_name ?? "góc";
+  const name = `Studio 3D · ${shotName}${pick === "relight" ? " · ánh sáng GPT" : ""}`;
+  const a = await insertAssetAs(s.supabase, s.user.id, { productId: t.product.id, role: "mockup", parentId: null, generationId: null, name, data: await fetchImage(src), meta: {} });
+  const db = ctServiceClient();
+  if (db) await patchResult(db, id, { [`adopted_${pick}`]: a.id });
+  return NextResponse.json({ asset: a }, { status: 201 });
+}
+
+/** POST render-jobs/:id/dismiss — the trial no longer shown on the product page. */
+export async function dismissTrial(s: CtSession, id: string): Promise<NextResponse> {
+  const t = await trialJob(s, id);
+  if (t instanceof NextResponse) return t;
+  const db = ctServiceClient();
+  if (db) await patchResult(db, id, { dismissed: true });
+  return NextResponse.json({ ok: true });
 }

@@ -41,7 +41,8 @@
  *   GET|POST studios · GET|PATCH|DELETE studios/:id · POST studios/:id/shots · PATCH|DELETE studios/:id/shots/:shot
  *   PUT    base-products/:id/studios     { studio_ids } — Studio 3D (server/studios.ts, migration 045)
  *   POST   studios/:id/moves/plan|render  camera move by words → frames | video job (server/studio-videos.ts)
- *   POST   studios/:id/shots/:shot/render · GET render-jobs · GET render-jobs/:id · POST render-jobs/:id/cancel
+ *   POST   studios/:id/shots/:shot/render · GET render-jobs[?shot|product] · GET render-jobs/:id · POST render-jobs/:id/cancel
+ *   POST   render-jobs/:id/relight|adopt|dismiss   Studio 3D trials on the product page (server/studio-mockups.ts)
  *   render-worker/*                     Bearer CT_RENDER_WORKER_TOKEN: claim, jobs/:id/beat|files|done|fail (server/render-jobs.ts)
  *   GET    base-import/catalog?provider=&q=&page= · POST base-import/import · GET/POST base-import/teeinblue
  *   POST   base-import/refresh { baseId }
@@ -369,9 +370,16 @@ async function route(req: NextRequest, path: string[]): Promise<NextResponse> {
   }
   if (head === "render-jobs" && !id && method === "GET") {
     const sp = req.nextUrl.searchParams;
-    return renderJobs.listRenderJobs(session, sp.get("shot"), sp.get("status"));
+    const pr = sp.get("product");
+    return renderJobs.listRenderJobs(session, sp.get("shot"), sp.get("status"), pr && UUID.test(pr) ? pr : null);
   }
   if (head === "render-jobs" && id && UUID.test(id) && !sub && method === "GET") return renderJobs.getRenderJob(session, id);
+  if (head === "render-jobs" && id && UUID.test(id) && !path[3] && method === "POST" && (sub === "relight" || sub === "adopt" || sub === "dismiss")) {
+    const m = await import("./studio-mockups");
+    if (sub === "relight") return m.relightAgain(session, id, await readJson<unknown>(req));
+    if (sub === "adopt") return m.adoptTrial(session, id, await readJson<unknown>(req));
+    return m.dismissTrial(session, id);
+  }
   if (head === "render-jobs" && id && UUID.test(id) && sub === "cancel" && !path[3] && method === "POST") return renderJobs.cancelRenderJob(session, id);
   if (head === "base-products" && id && UUID.test(id) && sub === "studios" && !path[3] && method === "PUT") return studios.setBaseStudios(session, id, await readJson<unknown>(req));
 

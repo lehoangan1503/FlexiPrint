@@ -77,9 +77,11 @@ export async function buildStudioScene(s: CtSession, studioId: string): Promise<
   return NextResponse.json({ job, queued: true }, { status: 201 });
 }
 
-export async function listRenderJobs(s: CtSession, shotId: string | null, status: string | null): Promise<NextResponse> {
+export async function listRenderJobs(s: CtSession, shotId: string | null, status: string | null, productId: string | null = null): Promise<NextResponse> {
   let q = s.supabase.from(CT_TABLES.renderJobs).select("*").order("created_at", { ascending: false }).limit(50);
   if (shotId) q = q.eq("shot_id", shotId);
+  // A product's Studio 3D tries (its page): apply jobs carrying its id.
+  if (productId) q = q.eq("kind", "apply").eq("input->>product_id", productId);
   if (status) q = q.eq("status", status);
   const { data, error } = await q.returns<CtRenderJob[]>();
   if (error) return jsonError(error.message, 500);

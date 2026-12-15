@@ -28,6 +28,7 @@ import { splitScenes } from "../../lib/mockup-scenes";
 import { CT_MOCKUP_BLOCK_REFS_MAX } from "../../lib/mockup-prompt";
 import { MockupPics } from "../base/base-mockup-section";
 import { SortableMockups } from "../sortable-mockups";
+import { StudioTrials } from "./studio-trials";
 import { effectivePicks, orderMockups, pickedMockups, type CtMockupPicks } from "../../lib/deploy-media";
 import { normalizeProductConfig } from "../../lib/design";
 import { customizable, customizableText, isCustomizable, mockupVariants } from "../../lib/mockup-variants";
@@ -776,6 +777,8 @@ export function AiMockupsPanel(props: AiMockupsPanelProps) {
             </div>
           </section>
         )}
+
+        <StudioTrials product={product} onAssets={props.onAssets} flash={props.flash} />
 
         <section>
           <div className="mb-2 flex items-center gap-2">

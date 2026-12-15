@@ -14,7 +14,8 @@
  *
  *   list_studio_versions · restore_studio_version · upload_studio_blend · design_studio · redesign_studio  (studio-versions.ts)
  *
- *   plan_camera_move / render_camera_move   video by words from saved shots (server/studio-videos.ts)
+ *   plan_camera_move / render_camera_move / make_studio_video   video by words from saved shots (server/studio-videos.ts)
+ *   compose_studio (studio-versions.ts) · studio_quick_mockups (studio-quick.ts)
  */
 
 import { str } from "../ai/llm";
@@ -43,11 +44,11 @@ const STUDIO_FIELDS = {
 const MOVE_ARGS = {
   from_shot: { type: "string", description: "Start shot id (get_studio)." },
   to_shot: { type: "string", description: "End shot id — kind between." },
-  kind: { type: "string", description: "push_in | pull_out | pan | orbit | crane_up | crane_down | between" },
+  kind: { type: "string", description: "push_in | pull_out | pan | orbit | truck (đi ngang / trượt máy ngang) | crane_up | crane_down | between" },
   text: { type: "string", description: "The move in words, instead of kind." },
   seconds: { type: "number", description: "1–12, default 4." },
   fps: { type: "number", description: "24 (default) or 30." },
-  amount: { type: "number", description: "push/pull share 0.02–0.8 · pan/orbit degrees (+ left) · crane metres." },
+  amount: { type: "number", description: "push/pull share 0.02–0.8 · pan/orbit degrees (+ left) · truck metres (+ left, − right, ±3) · crane metres." },
 };
 
 export const CT_MCP_STUDIO_TOOLS: CtMcpTool[] = [
@@ -284,7 +285,7 @@ export const CT_MCP_STUDIO_TOOLS: CtMcpTool[] = [
   {
     name: "plan_camera_move",
     description:
-      "Plan a video camera move by words, no keyframes: from a saved shot, a named kind (push_in, pull_out, pan, orbit, crane_up, crane_down, between = from_shot to to_shot) OR a sentence in text (Vietnamese/English: \"v\u00f2ng quanh ch\u0103n 60 \u0111\u1ed9 sang ph\u1ea3i, 4 gi\u00e2y\", \"\u0111\u1ea9y v\u00e0o 40%\", \"n\u00e2ng c\u1ea7n 50 cm\"). amount: push/pull share of the distance (0.35), pan/orbit degrees (+ left, \u2212 right), crane metres. seconds 1\u201312 (default 4), fps 24|30 (default 24). Answers the plan + one camera per frame (Blender metres) \u2014 nothing is saved or rendered. Show the user the plan, then render_camera_move with the same arguments.",
+      "Plan a video camera move by words, no keyframes: from a saved shot, a named kind (push_in, pull_out, pan, orbit, truck = slide sideways «đi ngang / trượt máy ngang», crane_up, crane_down, between = from_shot to to_shot) OR a sentence in text (Vietnamese/English: \"v\u00f2ng quanh ch\u0103n 60 \u0111\u1ed9 sang ph\u1ea3i, 4 gi\u00e2y\", \"\u0111\u1ea9y v\u00e0o 40%\", \"n\u00e2ng c\u1ea7n 50 cm\"). amount: push/pull share of the distance (0.35), pan/orbit degrees (+ left, \u2212 right), crane metres. seconds 1\u201312 (default 4), fps 24|30 (default 24). Answers the plan + one camera per frame (Blender metres) \u2014 nothing is saved or rendered. Show the user the plan, then render_camera_move with the same arguments.",
     inputSchema: {
       type: "object",
       properties: {
@@ -455,14 +456,16 @@ export const CT_MCP_STUDIO_TOOLS: CtMcpTool[] = [
   },
   {
     name: "design_studio",
-    description: "Have the studio agent (an AI on the render machine that only builds Blender scenes) build a NEW studio from a description. One try, up to ~45 min, no automatic retry; the studio appears at once (no files yet) with a design_studio job → wait_render_job (or get_studio: work.status / work.log). Any product (blanket, pillow, mug, poster…): the description names it; the agent reports which mesh / material carries the print (the studio's print_object / print_material follow it). Done → version 1 (source agent, label «agent dựng · bản 1») + shots made from the agent's cameras (status new: render_studio_shot them). model: opus (Claude Opus, default) | fable (Claude Fable) | sol | astra (ChatGPT) | swe-2 (Devin) — use the one the user names.",
+    description: "Have the studio agent (an AI on the render machine that only builds Blender scenes) build a NEW studio from a description. One try, up to ~45 min, no automatic retry; the studio appears at once (no files yet) with a design_studio job → wait_render_job (or get_studio: work.status / work.log). Any product (blanket, pillow, mug, poster…): the description names it; the agent reports which mesh / material carries the print (the studio's print_object / print_material follow it). Done → version 1 (source agent, label «agent dựng · bản 1») + shots made from the agent's cameras (status new: render_studio_shot them). A studio has two parts: the SUBJECT (the printed product) and the SCENE (everything else); scene_from / subject_from keep one part of another studio. The version meta (get_studio / list_studio_versions) has target, parts {subject, scene: objects, mb, url of subject.blend / scene.blend} and unchanged {scene|subject: true = the kept part measured unchanged}. model: opus (Claude Opus, default) | fable (Claude Fable) | sol | astra (ChatGPT) | swe-2 (Devin) — use the one the user names.",
     inputSchema: {
       type: "object",
       properties: {
         ...OPT_TASK_ARG,
-        description: { type: "string", description: "Plain words, any product: what product carries the print and how big, where it sits in the scene, the room / setting, the light. Missing details → the agent chooses." },
+        description: { type: "string", description: "Plain words, any product: what product carries the print and how big, where it sits in the scene, the room / setting, the light. Missing details → the agent chooses. With scene_from: only the new product; with subject_from: only the new scene («trải trên sàn», «treo thẳng lên tường»)." },
         model: { type: "string", description: "opus | fable | sol | astra | swe-2 (default opus)." },
         name: { type: "string", description: "Studio name (default from the description)." },
+        scene_from: { type: "string", description: "Optional studio (id / S7 / name): keep ITS scene (room, light, cameras) and build a new subject (product) in it." },
+        subject_from: { type: "string", description: "Optional studio (id / S7 / name): keep ITS subject (the printed product) and build a new scene round it. Both scene_from and subject_from = compose (see compose_studio)." },
       },
       required: ["description"],
     },
@@ -474,14 +477,68 @@ export const CT_MCP_STUDIO_TOOLS: CtMcpTool[] = [
     description: "Have the studio agent change an existing studio by words (its current .blend is handed over); done → the next version (source agent). The bases using the studio see the new version at once — for a studio used by a base, duplicate_studio first unless the user said otherwise. Same model choice and timing as design_studio.",
     inputSchema: {
       type: "object",
-      properties: { ...OPT_TASK_ARG, studio_id: { type: "string", description: "Id, or a code / name (S7)." }, description: { type: "string", description: "What to change." }, model: { type: "string", description: "opus | fable | sol | astra | swe-2 (default opus)." } },
+      properties: { ...OPT_TASK_ARG, studio_id: { type: "string", description: "Id, or a code / name (S7)." }, description: { type: "string", description: "What to change." }, model: { type: "string", description: "opus | fable | sol | astra | swe-2 (default opus)." }, target: { type: "string", description: "subject (sửa chủ thể: only the product, the scene must stay the same) | scene (sửa bối cảnh: the product stays) | both (sửa tự do, default)." } },
       required: ["studio_id", "description"],
     },
     callers: ["agent", "user"],
     run: async (ctx, args) => {
       const s = await session(ctx, args);
       const r = (await answer(await studios.findStudio(s, str(args.studio_id)))) as { studio: { id: string } };
-      return json(await answer(await (await import("../studio-versions")).redesignStudio(s, r.studio.id, { description: args.description, model: args.model })));
+      return json(await answer(await (await import("../studio-versions")).redesignStudio(s, r.studio.id, { description: args.description, model: args.model, target: args.target })));
     },
+  },
+  {
+    name: "compose_studio",
+    description: "Ghép: put the SUBJECT (printed product) of studio A into the SCENE of studio B → a new studio, built by the studio agent (same timing and job as design_studio). The new studio gets A's print object / material. Result version meta: parts + unchanged.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        ...OPT_TASK_ARG,
+        subject_from: { type: "string", description: "Studio A (id / S7 / name) — its product." },
+        scene_from: { type: "string", description: "Studio B (id / S7 / name) — its scene." },
+        description: { type: "string", description: "Optional: how to place it (default: placed naturally)." },
+        model: { type: "string", description: "opus | fable | sol | astra | swe-2 (default opus)." },
+        name: { type: "string", description: "Default «Ghép — A × B»." },
+      },
+      required: ["subject_from", "scene_from"],
+    },
+    callers: ["agent", "user"],
+    run: async (ctx, args) => json(await answer(await (await import("../studio-versions")).designStudio(await session(ctx, args), args))),
+  },
+  {
+    name: "make_studio_video",
+    description: "One mp4 from several camera moves, possibly of different studios, joined with soft cross-fades (xfade seconds, 0.4 default; 0 = hard cut). Each scene: {studio_id (id / S7 / name), shot (shot id or its name, fuzzy), kind or text (as plan_camera_move; default push_in), seconds (default 3, longer than xfade), amount?}. product_id: that product's design on every scene's print face. Every scene uses the first scene's frame shape. Time ≈ the sum of render_camera_move per scene. Answers the job (kind montage): wait_render_job → result.files.video, files.poster.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        ...OPT_TASK_ARG,
+        scenes: { type: "array", items: { type: "object" }, description: "[{studio_id, shot, kind?|text?, seconds?, amount?}] 1–12." },
+        product_id: { type: "string", description: "Optional product whose design to show." },
+        xfade: { type: "number", description: "Cross-fade seconds 0–2, default 0.4." },
+        fps: { type: "number", description: "24 (default) or 30." },
+        resolution: { type: "number", description: "Long side px 480–1920, default 960." },
+      },
+      required: ["scenes"],
+    },
+    callers: ["agent", "user"],
+    run: async (ctx, args) => json(await answer(await (await import("../studio-videos")).makeStudioVideo(await session(ctx, args), args))),
+  },
+  {
+    name: "studio_quick_mockups",
+    description: "«Làm cho xong»: one product (product_id, or its Shopify link) + a few shot names in plain words («giường», «giá treo», «sofa» — fuzzy, the product's base/pinned shots first, then any ready shot) → a Studio 3D mockup per shot (studio_mockup), + the GPT-relit one when relight, + when video one montage of those shots (push_in 3 s each). trial default true (pictures stay as tries on the product page; adopt_studio_trial to keep). Answers {product, jobs [{shot, studio, job_id}], missing (names with no ready shot), video {job_id}} → wait_render_job each, or list_render_jobs {product_id}.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        ...OPT_TASK_ARG,
+        product: { type: "string", description: "Product id or Shopify product link." },
+        shots: { type: "array", items: { type: "string" }, description: "Shot names in words." },
+        relight: { type: "boolean", description: "Also the GPT-relit photo (1 gpt-image call per shot)." },
+        video: { type: "boolean", description: "Also one video joining the shots." },
+        trial: { type: "boolean", description: "Default true; false = straight into the product's mockups." },
+      },
+      required: ["product", "shots"],
+    },
+    callers: ["agent", "user"],
+    run: async (ctx, args) => json(await answer(await (await import("../studio-quick")).quickMockups(await session(ctx, args), args))),
   },
 ];

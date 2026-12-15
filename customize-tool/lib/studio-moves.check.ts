@@ -9,6 +9,8 @@ const cases: Array<[string, boolean]> = [
   ["hạ cần máy 0.3 m", false],
   ["lùi ra từ từ", false],
   ["đi từ góc này sang góc kia 5 giây", true],
+  ["trượt máy ngang từ phải sang trái 80 cm, 3.6 giây", false],
+  ["đi ngang sang phải 0.5 m", false],
   ["bay lượn", false],
 ];
 for (const [t, end] of cases) {

@@ -94,6 +94,15 @@ export const CT_STUDIO_AGENT_MODELS = [
 export type CtStudioAgentModel = (typeof CT_STUDIO_AGENT_MODELS)[number]["value"];
 
 /** One version of a studio (migration 051): a build, an upload or an agent run. */
+/** One part of a studio version (the agent's out\\subject.blend / scene.blend). */
+export interface CtStudioPart {
+  objects?: number | null;
+  mb?: number | null;
+  cloth?: boolean | null;
+  plain?: boolean | null;
+  url?: string | null;
+}
+
 export interface CtStudioVersion {
   id: string;
   studio_id: string;
@@ -106,8 +115,24 @@ export interface CtStudioVersion {
   files_bytes: { blend?: number; glb?: number };
   objects: CtStudioObject[];
   blanket: { center: [number, number, number]; size: [number, number, number] } | null;
-  /** Agent runs: { preview, summary, log (url), model, description, mode }. */
-  meta: { preview?: string; summary?: string; log?: string; model?: string; description?: string; mode?: string };
+  /** Agent runs: { preview, summary, log (url), model, description, mode, target, scene, parts, unchanged, scene_from, subject_from }. */
+  meta: {
+    preview?: string;
+    summary?: string;
+    log?: string;
+    model?: string;
+    description?: string;
+    mode?: string;
+    /** subject | scene | both | compose (contract «Chủ thể và bối cảnh», 2026-12-16). */
+    target?: string;
+    /** Short words for the scene the agent built. */
+    scene?: string | null;
+    parts?: { subject?: CtStudioPart; scene?: CtStudioPart } | null;
+    /** The part that had to stay the same: measured unchanged (true) or not. */
+    unchanged?: { scene?: boolean; subject?: boolean } | null;
+    scene_from?: { id: string; name: string } | null;
+    subject_from?: { id: string; name: string } | null;
+  };
   created_at: string;
 }
 
@@ -168,7 +193,7 @@ export interface CtStudioDetail {
   work?: CtRenderJob | null;
 }
 
-export type CtRenderJobKind = "template" | "apply" | "video" | "scene" | "import" | "design_studio";
+export type CtRenderJobKind = "template" | "apply" | "video" | "montage" | "scene" | "import" | "design_studio";
 export type CtRenderJobStatus = "pending" | "running" | "done" | "failed" | "cancelled";
 
 /** A Blender job for the render machine (migration 046, server/render-jobs.ts). */

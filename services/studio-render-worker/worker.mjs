@@ -301,12 +301,16 @@ async function runDesign(job, dir, setStop) {
   const out = join(dir, "out");
   await mkdir(out, { recursive: true });
   await writeFile(join(dir, "in.json"), JSON.stringify({
-    mode: inp.mode, description: inp.description, model: inp.model, note: inp.note ?? "", job_id: job.id,
+    mode: inp.mode, target: inp.target ?? "both", description: inp.description, model: inp.model, note: inp.note ?? "", job_id: job.id,
   }, null, 2));
+  // Parts (contract «Chủ thể và bối cảnh»): new + scene.blend = new subject in a kept scene; new + subject.blend = new
+  // scene round a kept subject; both = compose; edit + in.blend + target = change only that part.
   if (inp.mode === "edit") {
     if (!inp.in_blend) throw new Error("Sửa bằng mô tả cần file .blend hiện hành");
     await download(inp.in_blend, join(dir, "in.blend"));
   }
+  if (inp.scene_blend) await download(inp.scene_blend, join(dir, "scene.blend"));
+  if (inp.subject_blend) await download(inp.subject_blend, join(dir, "subject.blend"));
   const logFile = join(out, "agent.log");
   const child = spawn("cmd.exe", ["/d", "/s", "/c", AGENT, dir], { windowsHide: true, cwd: dirname(AGENT) });
   let stdout = "";
@@ -345,9 +349,10 @@ async function runDesign(job, dir, setStop) {
   const files = { blend: await upload(job.id, blend, "studio.blend"), glb: await upload(job.id, glb, "studio.glb") };
   if (existsSync(join(out, "preview.png"))) files.preview = await upload(job.id, join(out, "preview.png"), "preview.png");
   if (existsSync(logFile)) files.log = await upload(job.id, logFile, "agent.log");
+  for (const k of ["subject", "scene"]) if (existsSync(join(out, `${k}.blend`))) files[`${k}_blend`] = await upload(job.id, join(out, `${k}.blend`), `${k}.blend`);
   return {
     result: {
-      files, summary: res.summary ?? "", cameras: Array.isArray(res.cameras) ? res.cameras : [],
+      files, target: res.target ?? inp.target ?? "both", scene: res.scene ?? null, parts: res.parts ?? null, unchanged: res.unchanged ?? null, summary: res.summary ?? "", cameras: Array.isArray(res.cameras) ? res.cameras : [],
       print_object: printObject, print_material: res.print_material || inp.studio?.print_material || "front",
       warnings: Array.isArray(res.warnings) ? res.warnings : [], print_coverage: res.print_coverage ?? null,
       product: res.product ?? null, print_size_m: Array.isArray(res.print_size_m) ? res.print_size_m : null, model_id: res.model ?? null, minutes: res.minutes ?? null, turns: res.turns ?? null,
@@ -390,15 +395,16 @@ async function runApply(job, dir, setStop) {
  * this file renders one PNG per frame, ffmpeg joins an H.264 mp4. input: { studio: {blend_url}, frames, fps (plan.fps),
  * aspect, resolution, engine, samples, design? }. Out: files.video (+ files.poster, the middle frame).
  */
-async function runVideo(job, dir, setStop) {
-  const inp = job.input;
+/** One move filmed into <dir>/video.mp4 (+ frames in <dir>/fr). */
+async function filmMove(job, inp, dir, setStop) {
   if (!inp?.studio?.blend_url || !Array.isArray(inp.frames) || inp.frames.length < 2) throw new Error("Job video thiếu .blend hoặc khung hình");
+  await mkdir(dir, { recursive: true });
   const blend = join(dir, "studio.blend");
   await download(inp.studio.blend_url, blend);
   const spec = join(dir, "moves.json");
   const fps = Number(inp.plan?.fps ?? 24);
   await writeFile(spec, JSON.stringify({ fps, aspect: inp.aspect ?? 0.8, resolution: inp.resolution ?? 960, engine: inp.engine ?? "EEVEE", samples: inp.samples ?? 32, frames: inp.frames }));
-  const args = [blend, "-P", join(HERE, "video_bl.py"), "--", spec, join(dir, "fr"), "--assets", join(SCRIPTS, "..", "assets")];
+  const args = [blend, "-P", join(HERE, "video_bl.py"), "--", spec, join(dir, "fr"), "--assets", join(SCRIPTS, "..", "assets"), "--print-material", inp.studio.print_material ?? "front"];
   if (inp.design) {
     await download(inp.design, join(dir, "design.png"));
     args.push("--design", join(dir, "design.png"));
@@ -419,9 +425,56 @@ async function runVideo(job, dir, setStop) {
   const code = await new Promise((r) => ff.on("close", r));
   if (code !== 0 || !existsSync(mp4)) throw Object.assign(new Error(`ffmpeg lỗi: ${ffErr.slice(-400)}`), { log: tail });
   const mid = String(Math.ceil(inp.frames.length / 2)).padStart(4, "0");
-  const files = { video: await upload(job.id, mp4, "video.mp4"), poster: await upload(job.id, join(dir, "fr", `f_${mid}.png`), "poster.png") };
   const timing = tail.split("\n").find((l) => l.startsWith("VIDEO_DONE")) ?? "";
-  return { result: { files, frames: inp.frames.length, fps, render: timing }, log: tail.slice(-3000) };
+  return { mp4, poster: join(dir, "fr", `f_${mid}.png`), fps, timing, tail };
+}
+
+async function runVideo(job, dir, setStop) {
+  const inp = job.input;
+  const r = await filmMove(job, inp, dir, setStop);
+  const files = { video: await upload(job.id, r.mp4, "video.mp4"), poster: await upload(job.id, r.poster, "poster.png") };
+  return { result: { files, frames: inp.frames.length, fps: r.fps, render: r.timing }, log: r.tail.slice(-3000) };
+}
+
+/**
+ * kind "montage" (server/studio-videos.ts makeStudioVideo): several moves, maybe of different studios, filmed one by
+ * one, then joined with ffmpeg xfade (soft cross-fade, input.xfade seconds, 0 = hard cut). input.scenes[] = video inputs.
+ */
+async function runMontage(job, dir, setStop) {
+  const inp = job.input;
+  const scenes = Array.isArray(inp.scenes) ? inp.scenes : [];
+  if (!scenes.length) throw new Error("Job montage không có cảnh nào");
+  const clips = [];
+  for (const [i, sc] of scenes.entries()) {
+    api(`jobs/${job.id}/beat`, { worker: NAME, lease_seconds: LEASE, log: `cảnh ${i + 1}/${scenes.length}: ${sc.label ?? ""}` }).catch(() => {});
+    const r = await filmMove(job, sc, join(dir, `s${i + 1}`), setStop);
+    clips.push({ ...r, seconds: sc.frames.length / r.fps });
+  }
+  const out = join(dir, "montage.mp4");
+  const xf = Math.max(0, Number(inp.xfade ?? 0.4));
+  const args = ["-y", "-loglevel", "error"];
+  for (const c of clips) args.push("-i", c.mp4);
+  if (clips.length > 1) {
+    let chain = "";
+    let prev = "[0:v]";
+    let offset = 0;
+    for (let i = 1; i < clips.length; i++) {
+      offset += clips[i - 1].seconds - xf;
+      const lab = i === clips.length - 1 ? "[v]" : `[x${i}]`;
+      chain += `${prev}[${i}:v]xfade=transition=fade:duration=${xf > 0 ? xf : 0.001}:offset=${offset.toFixed(3)}${lab};`;
+      prev = lab;
+    }
+    args.push("-filter_complex", chain.replace(/;$/, ""), "-map", "[v]");
+  }
+  args.push("-c:v", "libx264", "-pix_fmt", "yuv420p", "-crf", "18", "-movflags", "+faststart", out);
+  const ff = spawn(FFMPEG, args, { windowsHide: true });
+  let ffErr = "";
+  ff.stderr.on("data", (b) => (ffErr += b));
+  const code = await new Promise((r) => ff.on("close", r));
+  if (code !== 0 || !existsSync(out)) throw Object.assign(new Error(`ffmpeg ghép lỗi: ${ffErr.slice(-500)}`), { log: clips.map((c) => c.timing).join("\n") });
+  const files = { video: await upload(job.id, out, "montage.mp4"), poster: await upload(job.id, clips[0].poster, "poster.png") };
+  const seconds = clips.reduce((t, c) => t + c.seconds, 0) - xf * (clips.length - 1);
+  return { result: { files, scenes: clips.length, seconds: Math.round(seconds * 10) / 10, xfade: xf, render: clips.map((c) => c.timing) }, log: clips.map((c) => c.timing).join("\n") };
 }
 
 /** kind "scene": the studio's .blend (cloth frozen) + the light .glb for the web viewer + the blanket's box. */
@@ -463,7 +516,7 @@ async function work(job) {
   }, 60_000);
   const killer = setTimeout(() => stop(), job.kind === "design_studio" ? AGENT_TIMEOUT + 10 * 60_000 : TIMEOUT);
   try {
-    const runner = { template: runTemplate, scene: runScene, apply: runApply, video: runVideo, import: runImport, design_studio: runDesign }[job.kind];
+    const runner = { template: runTemplate, scene: runScene, apply: runApply, video: runVideo, montage: runMontage, import: runImport, design_studio: runDesign }[job.kind];
     if (!runner) throw new Error(`Worker chưa làm kind ${job.kind}`);
     const out = await runner(job, dir, (f) => (stop = f));
     if (cancelled) return;
@@ -484,7 +537,7 @@ async function work(job) {
 }
 
 // design_studio only once the agent is installed (blender_mockup): until then those jobs wait in the queue.
-const kinds = () => ["template", "scene", "apply", "video", "import", ...(existsSync(AGENT) && Date.now() > agentBusyUntil ? ["design_studio"] : [])];
+const kinds = () => ["template", "scene", "apply", "video", "montage", "import", ...(existsSync(AGENT) && Date.now() > agentBusyUntil ? ["design_studio"] : [])];
 
 async function main() {
   if (!TOKEN) throw new Error("Thiếu CT_RENDER_WORKER_TOKEN");

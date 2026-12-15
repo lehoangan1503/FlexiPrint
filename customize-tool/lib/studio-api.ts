@@ -56,7 +56,11 @@ export const studioApi = {
   versions: (id: string) => call<{ versions: CtStudioVersion[] }>(`studios/${id}/versions`).then((r) => r.versions),
   restore: (id: string, n: number) => call<{ studio: CtStudio }>(`studios/${id}/versions/${n}/restore`, json("POST", {})).then((r) => r.studio),
   upload: (form: FormData) => call<{ studio: CtStudio; job: CtRenderJob }>("studios/upload", { method: "POST", body: form }),
-  design: (body: { description: string; model?: string; name?: string }) => call<{ studio: CtStudio; job: CtRenderJob }>("studios/design", json("POST", body)),
-  redesign: (id: string, body: { description: string; model?: string }) => call<{ job: CtRenderJob }>(`studios/${id}/redesign`, json("POST", body)).then((r) => r.job),
+  design: (body: { description: string; model?: string; name?: string; scene_from?: string; subject_from?: string }) => call<{ studio: CtStudio; job: CtRenderJob }>("studios/design", json("POST", body)),
+  redesign: (id: string, body: { description: string; model?: string; target?: "subject" | "scene" | "both" }) => call<{ job: CtRenderJob }>(`studios/${id}/redesign`, json("POST", body)).then((r) => r.job),
+  montage: (body: { scenes: Array<{ studio_id: string; shot: string; kind?: string; text?: string; seconds?: number }>; product_id?: string; xfade?: number }) =>
+    call<{ job: CtRenderJob; scenes: string[]; seconds: number }>("studios/videos/montage", json("POST", body)),
+  quickMockups: (body: { product: string; shots: string[]; relight?: boolean; video?: boolean; trial?: boolean }) =>
+    call<{ product: { id: string; name: string }; jobs: Array<{ shot: string; studio: string; job_id: string }>; missing: string[]; video: unknown }>("studios/quick-mockups", json("POST", body)),
   renderShot: (studioId: string, shotId: string) => call<{ job: CtRenderJob }>(`studios/${studioId}/shots/${shotId}/render`, json("POST", {})).then((r) => r.job),
 };

@@ -27,7 +27,9 @@ import {
   type CtRenderJob,
   type CtStudio,
   type CtStudioDetail,
+  type CtStudioPart,
   type CtStudioSource,
+  type CtStudioVersion,
 } from "../../types/studio";
 import { studioApi } from "../../lib/studio-api";
 import { CtButton, CtInput, CtLightbox, CtSelect, CtTextarea, cx } from "../ui";
@@ -156,9 +158,92 @@ export function AgentForm({
   const [name, setName] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  // New: both | subject (new product in a kept scene) | scene (new scene round a kept product) | compose (A × B).
+  const [way, setWay] = useState<"both" | "subject" | "scene" | "compose">("both");
+  const [target, setTarget] = useState<"subject" | "scene" | "both">("both");
+  const [sceneFrom, setSceneFrom] = useState("");
+  const [subjectFrom, setSubjectFrom] = useState("");
+  const [others, setOthers] = useState<Array<{ value: string; label: string }>>([]);
+  useEffect(() => {
+    if (studio) return;
+    studioApi
+      .list()
+      .then((l) => setOthers(l.filter((x) => x.blend_url).map((x) => ({ value: x.id, label: x.name }))))
+      .catch(() => {});
+  }, [studio]);
+  const needScene = way === "subject" || way === "compose";
+  const needSubject = way === "scene" || way === "compose";
+  const minLen = way === "compose" ? 0 : 10;
+  const ready = description.trim().length >= minLen && (!needScene || sceneFrom) && (!needSubject || subjectFrom);
+  const pickStudio = (label: string, value: string, set: (v: string) => void) => (
+    <Field label={label}>
+      <CtSelect<string>
+        value={value}
+        onChange={set}
+        ariaLabel={label}
+        options={[{ value: "", label: "— chọn studio —" }, ...others]}
+      />
+    </Field>
+  );
   return (
     <div className="flex flex-col gap-3">
-      <Field label={studio ? "Muốn sửa gì trong cảnh" : "Mô tả sản phẩm và cảnh muốn dựng"}>
+      <div className="flex flex-wrap gap-2" role="radiogroup" aria-label={studio ? "Sửa phần nào" : "Cách tạo"}>
+        {(studio
+          ? ([["subject", "Sửa chủ thể"], ["scene", "Sửa bối cảnh"], ["both", "Sửa tự do"]] as const)
+          : ([["both", "Tạo cả hai"], ["subject", "Chủ thể mới"], ["scene", "Bối cảnh mới"], ["compose", "Ghép"]] as const)
+        ).map(([k, label]) => {
+          const on = studio ? target === k : way === k;
+          return (
+            <button
+              key={k}
+              type="button"
+              role="radio"
+              aria-checked={on}
+              onClick={() => (studio ? setTarget(k as "subject" | "scene" | "both") : setWay(k as typeof way))}
+              className={cx(
+                "rounded-full border px-3 py-1 text-sm font-medium",
+                on ? "border-sky-600 bg-sky-600 text-white" : "bg-card text-foreground hover:bg-muted",
+              )}
+            >
+              {label}
+            </button>
+          );
+        })}
+      </div>
+      <p className="text-xs text-foreground/80">
+        {studio
+          ? target === "subject"
+            ? "Chỉ đổi sản phẩm (chủ thể); phòng, ánh sáng, góc máy giữ nguyên."
+            : target === "scene"
+              ? "Chỉ đổi bối cảnh; sản phẩm giữ nguyên."
+              : "Đổi gì cũng được."
+          : way === "both"
+            ? "Agent dựng cả sản phẩm lẫn bối cảnh từ mô tả."
+            : way === "subject"
+              ? "Giữ bối cảnh của một studio có sẵn, agent dựng sản phẩm mới vào đó."
+              : way === "scene"
+                ? "Giữ sản phẩm của một studio có sẵn, agent dựng bối cảnh mới quanh nó."
+                : "Lấy sản phẩm của studio A đặt vào bối cảnh của studio B, thành studio mới."}
+      </p>
+      {!studio && (needSubject || needScene) && (
+        <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+          {needSubject && pickStudio("Lấy chủ thể (sản phẩm) của studio", subjectFrom, setSubjectFrom)}
+          {needScene && pickStudio("Lấy bối cảnh của studio", sceneFrom, setSceneFrom)}
+        </div>
+      )}
+      <Field
+        label={
+          studio
+            ? "Muốn sửa gì"
+            : way === "subject"
+              ? "Mô tả sản phẩm mới"
+              : way === "scene"
+                ? "Mô tả bối cảnh mới (vd «trải trên sàn», «treo thẳng lên tường»)"
+                : way === "compose"
+                  ? "Cách đặt (để trống = đặt tự nhiên)"
+                  : "Mô tả sản phẩm và cảnh muốn dựng"
+        }
+      >
         <CtTextarea
           rows={4}
           value={description}
@@ -203,7 +288,7 @@ export function AgentForm({
       <div className="flex flex-wrap gap-2">
         <CtButton
           variant="accent"
-          disabled={busy || description.trim().length < 10}
+          disabled={busy || !ready}
           onClick={async () => {
             setBusy(true);
             setError(null);
@@ -212,6 +297,7 @@ export function AgentForm({
                 await studioApi.redesign(studio.id, {
                   description: description.trim(),
                   model,
+                  target,
                 });
                 setDescription("");
                 onQueued?.();
@@ -220,6 +306,8 @@ export function AgentForm({
                   description: description.trim(),
                   model,
                   name: name.trim() || undefined,
+                  scene_from: needScene ? sceneFrom : undefined,
+                  subject_from: needSubject ? subjectFrom : undefined,
                 });
                 window.location.href = `/studios/${r.studio.id}`;
               }
@@ -493,6 +581,50 @@ export function WorkCard({
 
 /* ------------------------------------------------------------------ versions */
 
+const mbOf = (p?: CtStudioPart) =>
+  [p?.objects != null ? `${p.objects} vật` : "", p?.mb != null ? `${Number(p.mb).toFixed(1)} MB` : ""].filter(Boolean).join(", ");
+
+/** Subject / scene parts of an agent version + whether the kept part stayed the same. */
+function PartsLine({ meta }: { meta: CtStudioVersion["meta"] }) {
+  const p = meta?.parts;
+  const u = meta?.unchanged;
+  if (!p && !u) return null;
+  const kept: Array<[string, boolean | undefined]> = [
+    ["bối cảnh", u?.scene],
+    ["chủ thể", u?.subject],
+  ];
+  return (
+    <div className="mt-1 flex flex-wrap gap-x-3 gap-y-1 text-xs">
+      {(["subject", "scene"] as const).map((k) =>
+        p?.[k] ? (
+          <span key={k} className="text-foreground/85">
+            {k === "subject" ? "Chủ thể" : "Bối cảnh"}: {mbOf(p[k]) || "—"}
+            {p[k]!.url && (
+              <>
+                {" · "}
+                <a href={p[k]!.url!} download className="text-sky-700 underline dark:text-sky-300">
+                  tải {k}.blend
+                </a>
+              </>
+            )}
+          </span>
+        ) : null,
+      )}
+      {kept.map(([label, ok]) =>
+        ok === undefined || ok === null ? null : ok ? (
+          <span key={label} className="font-medium text-emerald-700 dark:text-emerald-300">
+            {label} giữ nguyên ✓
+          </span>
+        ) : (
+          <span key={label} className="font-medium text-red-700 dark:text-red-300">
+            {label} bị đổi — lỗi
+          </span>
+        ),
+      )}
+    </div>
+  );
+}
+
 export function VersionsCard({
   detail,
   onChanged,
@@ -578,6 +710,7 @@ export function VersionsCard({
                     Agent: {v.meta.summary}
                   </p>
                 )}
+                <PartsLine meta={v.meta} />
                 <div className="mt-1 flex flex-wrap gap-3 text-xs">
                   {v.blend_url && (
                     <a

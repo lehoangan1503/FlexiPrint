@@ -7,9 +7,13 @@
  *   POST   studios/:id/versions/:n/restore    → { studio }     that version becomes current; shots: its render kept → ready, else "new"
  *   POST   studios/upload                     multipart: file (.blend) | url, studio_id? (new version) | name (new studio),
  *                                             print_object?, print_material?, note? → { studio, job }   queues "import"
- *   POST   studios/design                     { description, model?, name? } → { studio, job }   the agent builds a new studio (any product)
- *   POST   studios/:id/redesign               { description, model? } → { job }   the agent edits the current version (in.blend)
+ *   POST   studios/design                     { description, model?, name?, scene_from?, subject_from? } → { studio, job }
+ *            the agent builds a new studio (any product). Subject (the printed product) and scene (everything else) are
+ *            separate parts (asked 2026-12-16): scene_from = keep that studio's scene, build a new subject in it;
+ *            subject_from = keep that studio's subject, build a new scene round it; both = compose them.
+ *   POST   studios/:id/redesign               { description, model?, target? subject|scene|both } → { job }   edit only that part
  *
+ * Version meta of an agent run: target, scene (short words), parts {subject, scene: objects, mb, url}, unchanged.
  * Every finished build (scene), import or agent run is a version (addVersion, called from render-jobs.ts workerDone).
  */
 
@@ -179,27 +183,62 @@ export async function uploadBlend(s: CtSession, inp: UploadInput): Promise<NextR
 /* ------------------------------------------------------------------ the studio agent */
 
 /** The agent gets words + model only: product, size, place and light are in the description (asked 2026-12-16). */
-function agentArgs(raw: unknown): { description: string; model: string } | string {
+function agentArgs(raw: unknown, minLen = 10): { description: string; model: string } | string {
   const b = obj(raw);
   const description = text(b.description, 4000);
-  if (description.length < 10) return "Cần mô tả sản phẩm và cảnh muốn dựng (ít nhất vài chữ)";
+  if (description.length < minLen) return "Cần mô tả sản phẩm và cảnh muốn dựng (ít nhất vài chữ)";
   const model = text(b.model, 20) || "opus";
   if (!MODELS.includes(model)) return `model phải là một trong: ${MODELS.join(", ")}`;
   return { description, model };
 }
 
-/** POST studios/design — the agent builds a new studio from words (one try, ≤ 45 min, no automatic retry). */
+export type CtAgentTarget = "subject" | "scene" | "both" | "compose";
+const TARGETS = ["subject", "scene", "both"];
+
+/** A studio's current parts: the agent's out\subject.blend / scene.blend of the current version; an older studio has
+ *  only its whole .blend — the agent then takes the mesh with material «front» as the subject (contract). */
+async function partsOf(db: Db, ref: string, label: string): Promise<{ studio: CtStudio; subject: string; scene: string } | string> {
+  const id = text(ref, 80);
+  const code = /^s?(\d{1,7})$/i.exec(id);
+  const q = db.from(CT_TABLES.studios).select("*");
+  const { data: st } = await (code ? q.eq("code", Number(code[1])) : UUID.test(id) ? q.eq("id", id) : q.ilike("name", likeSafe(id))).limit(1).maybeSingle();
+  if (!st) return `Không tìm thấy studio ${label} «${id}»`;
+  const studio = st as CtStudio;
+  if (!studio.blend_url) return `Studio ${label} «${studio.name}» chưa có file .blend`;
+  const { data: v } = await db.from(CT_TABLES.studioVersions).select("meta").eq("studio_id", studio.id).eq("n", studio.version).maybeSingle();
+  const parts = obj(obj(v?.meta).parts);
+  return { studio, subject: text(obj(parts.subject).url, 1000) || studio.blend_url, scene: text(obj(parts.scene).url, 1000) || studio.blend_url };
+}
+
+/** POST studios/design — the agent builds a new studio from words (one try, ≤ 45 min, no automatic retry).
+ *  scene_from → a new subject in that studio's scene; subject_from → a new scene for that studio's subject; both → compose. */
 export async function designStudio(s: CtSession, raw: unknown): Promise<NextResponse> {
-  const a = agentArgs(raw);
+  const b0 = obj(raw);
+  const sceneFrom = text(b0.scene_from, 160);
+  const subjectFrom = text(b0.subject_from, 160);
+  const target: CtAgentTarget = sceneFrom && subjectFrom ? "compose" : sceneFrom ? "subject" : subjectFrom ? "scene" : "both";
+  const a = agentArgs(target === "compose" ? { ...b0, description: text(b0.description, 4000) || "Ghép chủ thể vào bối cảnh, đặt tự nhiên." } : b0);
   if (typeof a === "string") return jsonError(a, 400);
-  const name = await freeName(s.supabase, text(obj(raw).name, 160) || `Agent dựng — ${a.description.replace(/\s+/g, " ").slice(0, 60)}`);
+  const from: { scene_blend?: string; subject_blend?: string; scene_from?: { id: string; name: string }; subject_from?: { id: string; name: string } } = {};
+  if (sceneFrom) {
+    const p = await partsOf(s.supabase, sceneFrom, "lấy bối cảnh");
+    if (typeof p === "string") return jsonError(p, 404);
+    Object.assign(from, { scene_blend: p.scene, scene_from: { id: p.studio.id, name: p.studio.name } });
+  }
+  if (subjectFrom) {
+    const p = await partsOf(s.supabase, subjectFrom, "lấy chủ thể");
+    if (typeof p === "string") return jsonError(p, 404);
+    Object.assign(from, { subject_blend: p.subject, subject_from: { id: p.studio.id, name: p.studio.name }, print_object: p.studio.print_object, print_material: p.studio.print_material });
+  }
+  const label = target === "compose" ? `Ghép — ${from.subject_from!.name} × ${from.scene_from!.name}` : `Agent dựng — ${a.description.replace(/\s+/g, " ").slice(0, 60)}`;
+  const name = await freeName(s.supabase, text(b0.name, 160) || label);
   const { data: studio, error } = await s.supabase
     .from(CT_TABLES.studios)
     .insert({ user_id: s.user.id, name, kind: "room", config: { notes: a.description }, source: "agent" })
     .select("*")
     .single<CtStudio>();
   if (error) return jsonError(error.message, 500);
-  const input = { mode: "new", ...a, name, studio: { id: studio.id, name, print_object: studio.print_object, print_material: studio.print_material } };
+  const input = { mode: "new", target, ...a, ...from, name, studio: { id: studio.id, name, print_object: studio.print_object, print_material: studio.print_material } };
   const { data: job, error: e2 } = await s.supabase.from(CT_TABLES.renderJobs).insert({ user_id: s.user.id, kind: "design_studio", studio_id: studio.id, input, max_attempts: 1 }).select("*").single<CtRenderJob>();
   if (e2) return jsonError(e2.message, 500);
   return NextResponse.json({ studio, job }, { status: 201 });
@@ -214,13 +253,30 @@ export async function redesignStudio(s: CtSession, studioId: string, raw: unknow
   if (await openWork(s.supabase, studioId)) return jsonError("Studio đang có việc dựng / nạp chưa xong", 409);
   const a = agentArgs(b);
   if (typeof a === "string") return jsonError(a, 400);
-  const input = { mode: "edit", ...a, name: studio.name, in_blend: studio.blend_url, from_version: studio.version, studio: { id: studio.id, name: studio.name, print_object: studio.print_object, print_material: studio.print_material } };
+  const target = text(b.target, 10) || "both";
+  if (!TARGETS.includes(target)) return jsonError("target phải là subject (sửa chủ thể) | scene (sửa bối cảnh) | both (sửa tự do)", 400);
+  const input = { mode: "edit", target, ...a, name: studio.name, in_blend: studio.blend_url, from_version: studio.version, studio: { id: studio.id, name: studio.name, print_object: studio.print_object, print_material: studio.print_material } };
   const { data: job, error } = await s.supabase.from(CT_TABLES.renderJobs).insert({ user_id: s.user.id, kind: "design_studio", studio_id: studioId, input, max_attempts: 1 }).select("*").single<CtRenderJob>();
   if (error) return jsonError(error.message, 500);
   return NextResponse.json({ job }, { status: 201 });
 }
 
 /* ------------------------------------------------------------------ worker done (render-jobs.ts) */
+
+const TARGET_NEW: Record<string, string> = { both: "dựng", subject: "dựng chủ thể mới vào bối cảnh có sẵn", scene: "dựng bối cảnh mới cho chủ thể có sẵn", compose: "ghép" };
+const TARGET_EDIT: Record<string, string> = { both: "sửa tự do", subject: "sửa chủ thể", scene: "sửa bối cảnh" };
+
+/** result.parts {subject: {objects, mb, cloth}, scene: {objects, mb, plain}} + the uploaded part files' urls. */
+function partsMeta(result: Record<string, unknown>): Record<string, unknown> | null {
+  const p = obj(result.parts);
+  const files = obj(result.files);
+  if (!Object.keys(p).length && !files.subject_blend && !files.scene_blend) return null;
+  const one = (k: "subject" | "scene") => {
+    const x = obj(p[k]);
+    return { objects: x.objects ?? null, mb: x.mb ?? null, ...(k === "subject" ? { cloth: x.cloth ?? null } : { plain: x.plain ?? null }), url: (files[`${k}_blend`] as string) ?? null };
+  };
+  return { subject: one("subject"), scene: one("scene") };
+}
 
 type Cam = { name?: unknown; position?: unknown; target?: unknown; lens?: unknown; aspect?: unknown; up?: unknown };
 
@@ -233,7 +289,7 @@ export async function finishStudioJob(db: Db, job: CtRenderJob, result: Record<s
   const agent = job.kind === "design_studio";
   const n = await addVersion(db, job.studio_id, {
     source: agent ? "agent" : "upload",
-    note: agent ? `Agent (${inp.model}) ${inp.mode === "edit" ? "sửa" : "dựng"}: ${String(inp.description ?? "").slice(0, 300)}` : ((inp.note as string | null) ?? "Nạp file .blend"),
+    note: agent ? `Agent (${inp.model}) ${inp.mode === "edit" ? TARGET_EDIT[String(inp.target ?? "both")] ?? "sửa" : TARGET_NEW[String(inp.target ?? "both")] ?? "dựng"}: ${String(inp.description ?? "").slice(0, 300)}` : ((inp.note as string | null) ?? "Nạp file .blend"),
     user_id: job.user_id,
     blend_url: (files.blend as string) ?? (inp.blend_url as string) ?? null,
     glb_url: (files.glb as string) ?? null,
@@ -242,7 +298,9 @@ export async function finishStudioJob(db: Db, job: CtRenderJob, result: Record<s
     blanket: result.blanket ?? null,
     meta: agent
       ? { preview: files.preview, log: files.log, summary: text(result.summary, 4000), model: inp.model, model_id: result.model_id ?? null, description: inp.description, mode: inp.mode,
-          warnings: Array.isArray(result.warnings) ? result.warnings.slice(0, 20) : [], print_coverage: result.print_coverage ?? null, product: text(result.product, 200) || null, print_size_m: Array.isArray(result.print_size_m) ? result.print_size_m : null, minutes: result.minutes ?? null, turns: result.turns ?? null }
+          warnings: Array.isArray(result.warnings) ? result.warnings.slice(0, 20) : [], print_coverage: result.print_coverage ?? null, product: text(result.product, 200) || null, print_size_m: Array.isArray(result.print_size_m) ? result.print_size_m : null,
+          target: inp.target ?? "both", scene: text(result.scene, 600) || null, parts: partsMeta(result), unchanged: result.unchanged ?? null,
+          scene_from: inp.scene_from ?? null, subject_from: inp.subject_from ?? null, minutes: result.minutes ?? null, turns: result.turns ?? null }
       : {},
   });
   // The agent tells which mesh / material carries the print — the studio follows it.

@@ -23,14 +23,23 @@ if opt.get("--assets") and os.path.isdir(opt["--assets"]):
     bpy.ops.file.find_missing_files(directory=os.path.abspath(opt["--assets"]))
 
 sc = bpy.context.scene
-# The design on the blanket's print face (material "front", the white.png image) when one is given.
+# The design on the print face when one is given: studio_room.py scenes carry a "white*" image; an uploaded / agent
+# studio's print material (--print-material, default "front") has its own Image Texture → that one is swapped.
 if opt.get("--design"):
     img = bpy.data.images.load(os.path.abspath(opt["--design"]))
+    done = 0
     for m in bpy.data.materials:
         if m.use_nodes:
             for n in m.node_tree.nodes:
                 if n.type == "TEX_IMAGE" and n.image and n.image.name.lower().startswith("white"):
-                    n.image = img
+                    n.image = img; done += 1
+    if not done:
+        pm = bpy.data.materials.get(opt.get("--print-material", "front"))
+        if pm and pm.use_nodes:
+            for n in pm.node_tree.nodes:
+                if n.type == "TEX_IMAGE":
+                    n.image = img; done += 1
+    print("VIDEO_DESIGN", done, flush=True)
 
 def look(p, t, up):
     """Same as studio_room.py cam_rot: look from p at t with the frame's up (roll); no up → to_track_quat as before."""

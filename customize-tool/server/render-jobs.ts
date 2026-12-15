@@ -30,7 +30,7 @@ import { r2Configured, r2Put, r2PublicUrl } from "./r2";
 import { addVersion, finishStudioJob } from "./studio-versions";
 import { ctServiceClient, type CtSession } from "./supabase";
 
-const KINDS: CtRenderJobKind[] = ["template", "apply", "video", "scene", "import", "design_studio"];
+const KINDS: CtRenderJobKind[] = ["template", "apply", "video", "montage", "scene", "import", "design_studio"];
 const OPEN = ["pending", "running"];
 const MAX_FILE = 200 * 1024 * 1024;
 const NAME = /^[a-z0-9][a-z0-9._-]{0,80}$/i;

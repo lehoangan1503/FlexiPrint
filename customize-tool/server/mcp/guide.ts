@@ -143,8 +143,10 @@ flexiprint_save_files (urls → a folder).
 - Studio video (since 2026-12-14): words, never keyframes. plan_camera_move {studio_id, from_shot, kind | text,
   to_shot?, seconds?, fps?, amount?} → the plan + first/last camera; tell the user what it will do, then
   render_camera_move (same args + product_id? resolution?) → job; wait_render_job → result.files.video (mp4, EEVEE,
-  24 fps default; ~1 s a frame, so keep clips short: 3–6 s). Kinds: push_in, pull_out, pan, orbit, crane_up,
-  crane_down, between (from_shot → to_shot). Web: Studio 3D → "Video" → Xem thử (preview in the 3D viewer) → Quay video.
+  24 fps default; ~1 s a frame, so keep clips short: 3–6 s). Kinds: push_in, pull_out, pan, orbit, truck («đi ngang /
+  trượt máy ngang», amount metres, + left − right), crane_up, crane_down, between (from_shot → to_shot).
+  Several moves → ONE mp4: make_studio_video {scenes: [{studio_id, shot (name ok), kind|text, seconds}], product_id?,
+  xfade? (0.4 s soft cross-fade)} → job kind montage. Web: Studio 3D → "Video" → Xem thử (preview in the 3D viewer) → Quay video.
   Camera numbers are BLENDER coordinates (Z up, metres); the viewer converts from glTF (Y up) itself.
   Laying designs, relight and camera moves for video come next (not yet).
 - Versions + files + the studio agent (since 2026-12-15): every build / upload / agent run is a VERSION of the studio
@@ -157,6 +159,15 @@ flexiprint_save_files (urls → a folder).
   {product_id}, adopt_studio_trial, dismiss_studio_trial, studio_relight_again; prompt: get_studio_relight_prompt. The agent only builds Blender scenes, takes up to ~45 min, one try; model = what the
   user names: opus (default) | fable | sol | astra | swe-2. A file studio (upload / agent) is not rebuilt from
   parameters. A studio used by a base: duplicate_studio first, then change the copy (unless told otherwise).
+- Subject and scene (since 2026-12-16): an agent studio has two parts — SUBJECT (the printed product: mug, blanket,
+  pillow) and SCENE (room, furniture, light, cameras). «Chủ thể mới» = design_studio {scene_from: studio, description
+  of the product}; «Bối cảnh mới» = design_studio {subject_from: studio, description of the scene: «trải trên sàn»,
+  «treo thẳng lên tường»}; «Ghép» A's product × B's scene = compose_studio {subject_from, scene_from}; «Sửa chủ thể /
+  Sửa bối cảnh / Sửa tự do» = redesign_studio {target: subject | scene | both}. Version meta: parts {subject, scene:
+  objects, mb, url} and unchanged {scene|subject} — false means the kept part changed (the job failed). Tell the user
+  «bối cảnh giữ nguyên ✓» etc.
+- «Làm cho xong»: studio_quick_mockups {product (id or Shopify link), shots: ["giường", "sofa"], relight?, video?}
+  → one mockup try per shot (+ GPT relight) and one video; trial by default.
 - Studio 3D page (since 2026-12-15, menu "Studio 3D" = /studios): every studio has a short code — the user says "S7";
   find_studio {q: "S7" | name} resolves it (several name matches → ask which). Studio names are unique.
   list_studios {full: true} = the page list (shots ready/total, bases, last build, file sizes).

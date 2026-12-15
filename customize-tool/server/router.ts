@@ -357,6 +357,8 @@ async function route(req: NextRequest, path: string[]): Promise<NextResponse> {
     return versions.uploadBlend(session, { file: f instanceof Blob ? f : null, url: g("url"), studio_id: g("studio_id") || undefined, name: g("name"), print_object: g("print_object"), print_material: g("print_material"), note: g("note") });
   }
   if (head === "studios" && id === "design" && !sub && method === "POST") return versions.designStudio(session, await readJson<unknown>(req));
+  if (head === "studios" && id === "videos" && sub === "montage" && !path[3] && method === "POST") return (await import("./studio-videos")).makeStudioVideo(session, await readJson<unknown>(req));
+  if (head === "studios" && id === "quick-mockups" && !sub && method === "POST") return (await import("./studio-quick")).quickMockups(session, await readJson<unknown>(req));
   if (id && !UUID.test(id)) return h.jsonError("id không hợp lệ", 400);
   if (head === "print-templates" && !sub) {
     if (!id && method === "GET") return printTpl.listTemplates(session);

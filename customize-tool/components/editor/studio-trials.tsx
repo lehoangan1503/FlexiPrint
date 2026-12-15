@@ -236,7 +236,7 @@ export function StudioTrials({ product, way, scenes = [], onAssets, flash }: { p
         <div className="w-40 shrink-0 sm:w-44">{card(s, own)}</div>
         <div className="min-w-0 flex-1">
           {mine.length ? (
-            <div className="grid gap-3 xl:grid-cols-2">{mine.map(trialEl)}</div>
+            <div className="grid gap-3 2xl:grid-cols-2">{mine.map(trialEl)}</div>
           ) : (
             <p className="flex h-full items-center text-xs text-foreground/70">Chưa thử góc này — chọn rồi bấm «{withAi ? "Dựng 3D + AI" : "Dựng 3D"}».</p>
           )}

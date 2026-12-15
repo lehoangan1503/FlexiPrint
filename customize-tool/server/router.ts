@@ -41,6 +41,8 @@
  *   GET|POST studios · GET|PATCH|DELETE studios/:id · POST studios/:id/shots · PATCH|DELETE studios/:id/shots/:shot
  *   PUT    base-products/:id/studios     { studio_ids } — Studio 3D (server/studios.ts, migration 045)
  *   POST   studios/:id/moves/plan|render  camera move by words → frames | video job (server/studio-videos.ts)
+ *   GET studios/:id/versions · POST studios/:id/versions/:n/restore · POST studios/upload (multipart .blend) · POST studios/design
+ *   POST studios/:id/redesign — versions + the studio agent (server/studio-versions.ts, migration 051)
  *   POST   studios/:id/shots/:shot/render · GET render-jobs[?shot|product] · GET render-jobs/:id · POST render-jobs/:id/cancel
  *   POST   render-jobs/:id/relight|adopt|dismiss   Studio 3D trials on the product page (server/studio-mockups.ts)
  *   render-worker/*                     Bearer CT_RENDER_WORKER_TOKEN: claim, jobs/:id/beat|files|done|fail (server/render-jobs.ts)
@@ -160,6 +162,7 @@ import type {
 } from "../types";
 import { ctServiceClient, ctSession, type CtSession } from "./supabase";
 import * as h from "./handlers";
+import * as versions from "./studio-versions";
 import * as st from "./ai-styles";
 import * as lib from "./library";
 import * as printTpl from "./print-templates";
@@ -346,6 +349,14 @@ async function route(req: NextRequest, path: string[]): Promise<NextResponse> {
     return st.uploadAiStyleRefs(session, form);
   }
   if (head === "studios" && id === "find" && !sub && method === "GET") return studios.findStudio(session, req.nextUrl.searchParams.get("q") ?? "");
+  // Versions, uploaded .blend, the studio agent (server/studio-versions.ts, migration 051).
+  if (head === "studios" && id === "upload" && !sub && method === "POST") {
+    const form = await req.formData().catch(() => null);
+    const f = form?.get("file");
+    const g = (k: string) => (typeof form?.get(k) === "string" ? String(form?.get(k)) : undefined);
+    return versions.uploadBlend(session, { file: f instanceof Blob ? f : null, url: g("url"), studio_id: g("studio_id") || undefined, name: g("name"), print_object: g("print_object"), print_material: g("print_material"), note: g("note") });
+  }
+  if (head === "studios" && id === "design" && !sub && method === "POST") return versions.designStudio(session, await readJson<unknown>(req));
   if (id && !UUID.test(id)) return h.jsonError("id không hợp lệ", 400);
   if (head === "print-templates" && !sub) {
     if (!id && method === "GET") return printTpl.listTemplates(session);
@@ -370,6 +381,9 @@ async function route(req: NextRequest, path: string[]): Promise<NextResponse> {
     if (sub === "shots" && path[3] && UUID.test(path[3]) && !path[4] && method === "PATCH") return studios.updateShot(session, id, path[3], await readJson<unknown>(req));
     if (sub === "shots" && path[3] && UUID.test(path[3]) && !path[4] && method === "DELETE") return studios.deleteShot(session, id, path[3]);
     if (sub === "build" && !path[3] && method === "POST") return renderJobs.buildStudioScene(session, id);
+    if (sub === "versions" && !path[3] && method === "GET") return versions.listVersions(session, id);
+    if (sub === "versions" && /^\d+$/.test(path[3] ?? "") && path[4] === "restore" && method === "POST") return versions.restoreVersion(session, id, Number(path[3]));
+    if (sub === "redesign" && !path[3] && method === "POST") return versions.redesignStudio(session, id, await readJson<unknown>(req));
     if (sub === "shots" && path[3] && UUID.test(path[3]) && path[4] === "render" && !path[5] && method === "POST") return renderJobs.renderShot(session, id, path[3]);
     if (sub === "moves" && path[3] === "plan" && !path[4] && method === "POST") return (await import("./studio-videos")).planCameraMove(session, id, await readJson<unknown>(req));
     if (sub === "moves" && path[3] === "render" && !path[4] && method === "POST") return (await import("./studio-videos")).renderCameraMove(session, id, await readJson<unknown>(req));

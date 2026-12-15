@@ -22,6 +22,13 @@
  *   OTHER_HEALTH_URL     http://127.0.0.1:8080/health  (the 3d-tool worker; empty = do not check)
  *   GPU_LOCK             C:\render-locks\gpu.lock
  *   POLL_MS              15000 (idle) · JOB_TIMEOUT_MIN 40 · SAMPLES 128
+ *   STUDIO_AGENT         C:\studio-agent\run.cmd   the studio agent (blender_mockup, docs/standard/studio-agent.md there)
+ *   AGENT_TIMEOUT_MIN    45
+ *
+ * Migration 051: studios whose .blend was uploaded or built by the agent (input.studio.source upload | agent) are worked
+ * on the .blend itself by blender_mockup's scripts/studio_tpl.py (template + edits); "script" studios keep
+ * studio_room.py. Kinds import (an uploaded .blend → web .glb + objects) and design_studio (run the agent) end as a
+ * new studio version on the server.
  *   ONCE=1               claim at most one job, then exit (tests)
  */
 
@@ -55,6 +62,8 @@ const TIMEOUT = Number(E.JOB_TIMEOUT_MIN ?? 40) * 60_000;
 const SAMPLES = Number(E.SAMPLES ?? 128);
 const FFMPEG = E.FFMPEG ?? "C:\\tools\\ffmpeg\\bin\\ffmpeg.exe";
 const LEASE = 300;
+const AGENT = E.STUDIO_AGENT ?? "C:\\studio-agent\\run.cmd";
+const AGENT_TIMEOUT = Number(E.AGENT_TIMEOUT_MIN ?? 45) * 60_000;
 
 const log = (...a) => console.log(new Date().toISOString(), ...a);
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -94,7 +103,7 @@ async function takeLock() {
     // A lock older than the job ceiling is a leftover of a crash.
     try {
       const st = JSON.parse(await readFile(LOCK, "utf8"));
-      if (Date.now() - Date.parse(st.at) > TIMEOUT + 60_000) {
+      if (Date.now() - Date.parse(st.at) > Math.max(TIMEOUT, AGENT_TIMEOUT + 10 * 60_000) + 60_000) {
         await unlink(LOCK);
         return takeLock();
       }
@@ -173,6 +182,7 @@ async function runTemplate(job, dir, setStop) {
   await writeFile(camFile, JSON.stringify({ name: camName, position: cam.position, target: cam.target, lens: cam.lens, aspect: cam.aspect, ...(cam.up ? { up: cam.up } : {}) }));
   // The template's print face is plain white; studio_room.py still wants a picture for it.
   const white = join(SCRIPTS, "..", "assets", "white.png");
+  if ((studio.source ?? "script") !== "script") return runFileTemplate(job, dir, setStop, camFile, camName, white);
   const args = [
     "-P", join(SCRIPTS, "studio_room.py"), "--",
     "--place", c.place ?? "bed",
@@ -198,6 +208,128 @@ async function runTemplate(job, dir, setStop) {
     files[key] = await upload(job.id, p, file);
   }
   return { result: { files }, log: tail };
+}
+
+/**
+ * A template on an uploaded / agent .blend (migration 051): blender_mockup's studio_tpl.py on the file itself.
+ * Contract (studio-agent.md): <blend> -P studio_tpl.py -- --cam-json f --res n --samples n --template --print white.png
+ * --out <dir>/t.png --print-object o --print-material m [--edits-json f]  → t_<camName>.png, _light, _uv like studio_room.py.
+ */
+async function runFileTemplate(job, dir, setStop, camFile, camName, white) {
+  const { studio, shot } = job.input;
+  if (!studio.blend_url) throw new Error("Studio chưa có file .blend");
+  const tplPy = join(SCRIPTS, "studio_tpl.py");
+  if (!existsSync(tplPy)) throw new Error("Máy dựng chưa có scripts/studio_tpl.py (blender_mockup) — chưa dựng được khung mẫu cho studio file nạp / agent");
+  const blend = join(dir, "studio.blend");
+  await download(studio.blend_url, blend);
+  const args = [blend, "-P", tplPy, "--",
+    "--cam-json", camFile, "--res", String(shot.camera.resolution ?? 1200), "--samples", String(SAMPLES),
+    "--template", "--print", white, "--out", join(dir, "t.png"),
+    "--print-object", studio.print_object ?? "blanket", "--print-material", studio.print_material ?? "front"];
+  if (Array.isArray(studio.edits) && studio.edits.length) {
+    const f = join(dir, "edits.json");
+    await writeFile(f, JSON.stringify(studio.edits));
+    args.push("--edits-json", f);
+  }
+  const run = blender(args);
+  setStop(run.stop);
+  const tail = await run.done;
+  const files = {};
+  for (const [key, file] of [["image", `t_${camName}.png`], ["light", `t_${camName}_light.png`], ["uv", `t_${camName}_uv.png`]]) {
+    const p = join(dir, file);
+    if (!existsSync(p)) throw Object.assign(new Error(`studio_tpl.py không ra file ${file}`), { log: tail });
+    files[key] = await upload(job.id, p, file);
+  }
+  return { result: { files }, log: tail };
+}
+
+/** export_glb.py on a .blend → { glb path, info (objects, blanket, glb_bytes), log }. */
+async function exportGlb(blend, dir, printObject, setStop) {
+  const glb = join(dir, "studio.glb");
+  let info = null;
+  const b = blender([blend, "-P", join(HERE, "export_glb.py"), "--", glb, "--tex", "512", "--print-object", printObject || "blanket"], (line) => {
+    if (line.startsWith("STUDIO_JSON ")) info = JSON.parse(line.slice(12));
+  });
+  setStop(b.stop);
+  const tail = await b.done;
+  if (!existsSync(glb)) throw Object.assign(new Error("Blender không ra file .glb"), { log: tail });
+  return { glb, info, tail };
+}
+
+/** kind "import": an uploaded .blend (already on R2) → the web .glb + its objects; the server makes it a version. */
+async function runImport(job, dir, setStop) {
+  const { studio, blend_url, blend_bytes } = job.input;
+  if (!blend_url) throw new Error("Job import thiếu blend_url");
+  const blend = join(dir, "studio.blend");
+  await download(blend_url, blend);
+  const { glb, info, tail } = await exportGlb(blend, dir, studio?.print_object, setStop);
+  if (!info?.blanket) throw Object.assign(new Error(`Không thấy vật thể mặt in «${studio?.print_object ?? "blanket"}» trong file — sửa tên rồi nạp lại`), { log: tail });
+  const files = { blend: blend_url, glb: await upload(job.id, glb, "studio.glb") };
+  return { result: { files, blanket: info.blanket, glb_bytes: info.glb_bytes ?? null, blend_bytes: blend_bytes ?? statSync(blend).size, objects: info.objects ?? null }, log: tail.slice(-3000) };
+}
+
+/** Last lines of a text file (the agent's log), "" when missing. */
+async function tailOf(path, lines = 40) {
+  try {
+    return (await readFile(path, "utf8")).split(/\r?\n/).filter(Boolean).slice(-lines).join("\n");
+  } catch {
+    return "";
+  }
+}
+
+/**
+ * kind "design_studio": the studio agent (blender_mockup, C:\studio-agent\run.cmd <jobdir>, contract studio-agent.md).
+ * jobdir: in.json {mode new|edit, description, model, size, fabric, name, print_object, print_material} (+ in.blend for
+ * edit) → out\result.json {ok, summary, cameras[{name, position, target, lens, aspect}], error?}, out\studio.blend,
+ * out\preview.png, out\agent.log. One try (no retry when ok:false), ≤ AGENT_TIMEOUT; the GPU lock is held meanwhile.
+ */
+async function runDesign(job, dir, setStop) {
+  const inp = job.input;
+  if (!existsSync(AGENT)) throw new Error(`Máy dựng chưa có agent dựng studio (${AGENT})`);
+  const out = join(dir, "out");
+  await mkdir(out, { recursive: true });
+  await writeFile(join(dir, "in.json"), JSON.stringify({
+    mode: inp.mode, description: inp.description, model: inp.model, size: inp.size, fabric: inp.fabric, name: inp.name,
+    print_object: inp.studio?.print_object ?? "blanket", print_material: inp.studio?.print_material ?? "front", job_id: job.id,
+  }, null, 2));
+  if (inp.mode === "edit") {
+    if (!inp.in_blend) throw new Error("Sửa bằng mô tả cần file .blend hiện hành");
+    await download(inp.in_blend, join(dir, "in.blend"));
+  }
+  const logFile = join(out, "agent.log");
+  const child = spawn("cmd.exe", ["/d", "/s", "/c", AGENT, dir], { windowsHide: true, cwd: dirname(AGENT) });
+  let stdout = "";
+  child.stdout.on("data", (b) => (stdout = (stdout + b).slice(-20000)));
+  child.stderr.on("data", (b) => (stdout = (stdout + b).slice(-20000)));
+  setStop(() => spawn("taskkill", ["/pid", String(child.pid), "/t", "/f"], { windowsHide: true }));
+  const killer = setTimeout(() => spawn("taskkill", ["/pid", String(child.pid), "/t", "/f"], { windowsHide: true }), AGENT_TIMEOUT);
+  // The page shows the log tail: sent with a beat every 30 s.
+  const beat = setInterval(async () => {
+    const t = (await tailOf(logFile)) || stdout.split(/\r?\n/).slice(-40).join("\n");
+    api(`jobs/${job.id}/beat`, { worker: NAME, lease_seconds: LEASE, log: t }).catch(() => {});
+  }, 30_000);
+  const code = await new Promise((r) => child.on("close", r));
+  clearTimeout(killer);
+  clearInterval(beat);
+  const logTail = (await tailOf(logFile, 200)) || stdout;
+  let res = null;
+  try {
+    res = JSON.parse(await readFile(join(out, "result.json"), "utf8"));
+  } catch {
+    /* none */
+  }
+  if (!res) throw Object.assign(new Error(`Agent dừng (mã ${code}) mà không có out\\result.json`), { log: logTail });
+  if (!res.ok) throw Object.assign(new Error(`Agent báo không xong: ${String(res.error ?? res.summary ?? "không rõ").slice(0, 600)}`), { log: logTail });
+  const blend = join(out, "studio.blend");
+  if (!existsSync(blend)) throw Object.assign(new Error("Agent báo xong nhưng không có out\\studio.blend"), { log: logTail });
+  const { glb, info, tail } = await exportGlb(blend, dir, inp.studio?.print_object, setStop);
+  const files = { blend: await upload(job.id, blend, "studio.blend"), glb: await upload(job.id, glb, "studio.glb") };
+  if (existsSync(join(out, "preview.png"))) files.preview = await upload(job.id, join(out, "preview.png"), "preview.png");
+  if (existsSync(logFile)) files.log = await upload(job.id, logFile, "agent.log");
+  return {
+    result: { files, summary: res.summary ?? "", cameras: Array.isArray(res.cameras) ? res.cameras : [], blanket: info?.blanket ?? null, glb_bytes: info?.glb_bytes ?? null, blend_bytes: statSync(blend).size, objects: info?.objects ?? null },
+    log: `${logTail.slice(-6000)}\n---\n${tail.slice(-1500)}`,
+  };
 }
 
 async function download(url, path) {
@@ -281,14 +413,7 @@ async function runScene(job, dir, setStop) {
   setStop(a.stop);
   const tail1 = await a.done;
   if (!existsSync(blend)) throw Object.assign(new Error("Blender không ra file .blend"), { log: tail1 });
-  const glb = join(dir, "studio.glb");
-  let info = null;
-  const b = blender([blend, "-P", join(HERE, "export_glb.py"), "--", glb, "--tex", "512"].filter(Boolean), (line) => {
-    if (line.startsWith("STUDIO_JSON ")) info = JSON.parse(line.slice(12));
-  });
-  setStop(b.stop);
-  const tail2 = await b.done;
-  if (!existsSync(glb)) throw Object.assign(new Error("Blender không ra file .glb"), { log: tail2 });
+  const { glb, info, tail: tail2 } = await exportGlb(blend, dir, "blanket", setStop);
   const files = { blend: await upload(job.id, blend, "studio.blend"), glb: await upload(job.id, glb, "studio.glb") };
   let blendBytes = null;
   try { blendBytes = statSync(blend).size; } catch {}
@@ -312,9 +437,9 @@ async function work(job) {
       log("beat lỗi", e.message);
     }
   }, 60_000);
-  const killer = setTimeout(() => stop(), TIMEOUT);
+  const killer = setTimeout(() => stop(), job.kind === "design_studio" ? AGENT_TIMEOUT + 10 * 60_000 : TIMEOUT);
   try {
-    const runner = { template: runTemplate, scene: runScene, apply: runApply, video: runVideo }[job.kind];
+    const runner = { template: runTemplate, scene: runScene, apply: runApply, video: runVideo, import: runImport, design_studio: runDesign }[job.kind];
     if (!runner) throw new Error(`Worker chưa làm kind ${job.kind}`);
     const out = await runner(job, dir, (f) => (stop = f));
     if (cancelled) return;
@@ -330,6 +455,9 @@ async function work(job) {
     await rm(dir, { recursive: true, force: true }).catch(() => {});
   }
 }
+
+// design_studio only once the agent is installed (blender_mockup): until then those jobs wait in the queue.
+const KINDS = ["template", "scene", "apply", "video", "import", ...(existsSync(AGENT) ? ["design_studio"] : [])];
 
 async function main() {
   if (!TOKEN) throw new Error("Thiếu CT_RENDER_WORKER_TOKEN");
@@ -347,7 +475,7 @@ async function main() {
       continue;
     }
     try {
-      job = (await api("claim", { worker: NAME, kinds: ["template", "scene", "apply", "video"], lease_seconds: LEASE }))?.job ?? null;
+      job = (await api("claim", { worker: NAME, kinds: KINDS, lease_seconds: LEASE }))?.job ?? null;
       if (job) {
         log("nhận", job.id, job.kind, basename(job.input?.shot?.name ?? ""));
         await work(job);

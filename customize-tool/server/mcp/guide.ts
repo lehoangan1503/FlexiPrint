@@ -147,6 +147,14 @@ flexiprint_save_files (urls → a folder).
   crane_down, between (from_shot → to_shot). Web: Studio 3D → "Video" → Xem thử (preview in the 3D viewer) → Quay video.
   Camera numbers are BLENDER coordinates (Z up, metres); the viewer converts from glTF (Y up) itself.
   Laying designs, relight and camera moves for video come next (not yet).
+- Versions + files + the studio agent (since 2026-12-15): every build / upload / agent run is a VERSION of the studio
+  (list_studio_versions; restore_studio_version {studio_id, n} goes back — shots keep the render made on that version,
+  others go back to new). source script = built from parameters (build_studio_scene), upload = a .blend put in
+  (upload_studio_blend {url, studio_id? | name, print_object?, print_material?}), agent = the studio agent built it:
+  design_studio {description, model?, size?, fabric?, name?} (new studio) / redesign_studio {studio_id, description,
+  model?} (next version of one). The agent only builds Blender scenes, takes up to ~45 min, one try; model = what the
+  user names: opus (default) | fable | sol | astra | swe-2. A file studio (upload / agent) is not rebuilt from
+  parameters. A studio used by a base: duplicate_studio first, then change the copy (unless told otherwise).
 - Studio 3D page (since 2026-12-15, menu "Studio 3D" = /studios): every studio has a short code — the user says "S7";
   find_studio {q: "S7" | name} resolves it (several name matches → ask which). Studio names are unique.
   list_studios {full: true} = the page list (shots ready/total, bases, last build, file sizes).

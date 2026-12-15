@@ -12,6 +12,8 @@
  *   studio_mockup   a product's design on a shot (+ GPT relight) → product mockups or a trial (server/studio-mockups.ts)
  *   studio_relight_again · adopt_studio_trial   trials on the product page
  *
+ *   list_studio_versions · restore_studio_version · upload_studio_blend · design_studio · redesign_studio  (studio-versions.ts)
+ *
  *   plan_camera_move / render_camera_move   video by words from saved shots (server/studio-videos.ts)
  */
 
@@ -380,5 +382,86 @@ export const CT_MCP_STUDIO_TOOLS: CtMcpTool[] = [
     },
     callers: ["agent", "user"],
     run: async (ctx, args) => json(await answer(await studios.setBaseStudios(await session(ctx, args), idOf(args, "base_product_id"), { studio_ids: args.studio_ids }))),
+  },
+
+  /* ---- versions, uploaded .blend, the studio agent (server/studio-versions.ts, migration 051) ---- */
+  {
+    name: "list_studio_versions",
+    description: "A studio's versions, newest first: n, source (script = built from parameters | upload = a .blend put in by hand | agent = the studio agent), who, when, note, files; agent versions carry meta.preview / summary / log / model. The studio's current one is studio.version.",
+    inputSchema: { type: "object", properties: { ...OPT_TASK_ARG, studio_id: { type: "string", description: "Id, or a code / name (S7)." } }, required: ["studio_id"] },
+    callers: ["agent", "user"],
+    run: async (ctx, args) => {
+      const s = await session(ctx, args);
+      const r = (await answer(await studios.findStudio(s, str(args.studio_id)))) as { studio: { id: string } };
+      return json(await answer(await (await import("../studio-versions")).listVersions(s, r.studio.id)));
+    },
+  },
+  {
+    name: "restore_studio_version",
+    description: "Make an older version of a studio current again (its files stay on R2). Shots go back to ready when a template was rendered on that version, else to new (render again). The studio's bases use it at once — for a studio used by a base, duplicate_studio first unless the user said otherwise.",
+    inputSchema: { type: "object", properties: { ...OPT_TASK_ARG, studio_id: { type: "string", description: "Id, or a code / name (S7)." }, n: { type: "number", description: "The version number (list_studio_versions)." } }, required: ["studio_id", "n"] },
+    callers: ["agent", "user"],
+    run: async (ctx, args) => {
+      const s = await session(ctx, args);
+      const r = (await answer(await studios.findStudio(s, str(args.studio_id)))) as { studio: { id: string } };
+      return json(await answer(await (await import("../studio-versions")).restoreVersion(s, r.studio.id, Math.round(Number(args.n)))));
+    },
+  },
+  {
+    name: "upload_studio_blend",
+    description: "Put a .blend made elsewhere into Studio 3D: a new studio (name) or the next version of one (studio_id). Give url (https, the file). A local file path works only through the local flexiprint MCP (flexiprint_upload_studio_blend). The render machine then exports the web .glb + the object list (job kind import → wait_render_job); done → a version with source upload. print_object / print_material = the print face's object and material names in the file (default blanket / front). Then save shots and render them like any studio.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        ...OPT_TASK_ARG,
+        url: { type: "string", description: "https url of the .blend (≤ 400 MB)." },
+        studio_id: { type: "string", description: "A studio (id / S7 / name) → its next version. Omit to make a new studio." },
+        name: { type: "string", description: "The new studio's name (when no studio_id)." },
+        print_object: { type: "string", description: "Object carrying the print (default blanket)." },
+        print_material: { type: "string", description: "Its print material (default front)." },
+        note: { type: "string", description: "What changed (shown in the version list)." },
+      },
+      required: ["url"],
+    },
+    callers: ["agent", "user"],
+    run: async (ctx, args) => {
+      const s = await session(ctx, args);
+      let studio_id: string | undefined;
+      if (args.studio_id) studio_id = ((await answer(await studios.findStudio(s, str(args.studio_id)))) as { studio: { id: string } }).studio.id;
+      return json(await answer(await (await import("../studio-versions")).uploadBlend(s, { url: str(args.url), studio_id, name: args.name ? str(args.name) : undefined, print_object: args.print_object ? str(args.print_object) : undefined, print_material: args.print_material ? str(args.print_material) : undefined, note: args.note ? str(args.note) : undefined })));
+    },
+  },
+  {
+    name: "design_studio",
+    description: "Have the studio agent (an AI on the render machine that only builds Blender scenes) build a NEW studio from a description. One try, up to ~45 min, no automatic retry; the studio appears at once (no files yet) with a design_studio job → wait_render_job (or get_studio: work.status / work.log). Done → version 1 (source agent, label «agent dựng · bản 1») + shots made from the agent's cameras (status new: render_studio_shot them). model: opus (Claude Opus, default) | fable (Claude Fable) | sol | astra (ChatGPT) | swe-2 (Devin) — use the one the user names.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        ...OPT_TASK_ARG,
+        description: { type: "string", description: "The scene in plain words: room, furniture, light, where the blanket lies, mood." },
+        model: { type: "string", description: "opus | fable | sol | astra | swe-2 (default opus)." },
+        size: { type: "string", description: "Blanket 60x80 | 50x60 | 30x40 (default 60x80)." },
+        fabric: { type: "string", description: "sherpa | fleece (default sherpa)." },
+        name: { type: "string", description: "Studio name (default from the description)." },
+      },
+      required: ["description"],
+    },
+    callers: ["agent", "user"],
+    run: async (ctx, args) => json(await answer(await (await import("../studio-versions")).designStudio(await session(ctx, args), args))),
+  },
+  {
+    name: "redesign_studio",
+    description: "Have the studio agent change an existing studio by words (its current .blend is handed over); done → the next version (source agent). The bases using the studio see the new version at once — for a studio used by a base, duplicate_studio first unless the user said otherwise. Same model choice and timing as design_studio.",
+    inputSchema: {
+      type: "object",
+      properties: { ...OPT_TASK_ARG, studio_id: { type: "string", description: "Id, or a code / name (S7)." }, description: { type: "string", description: "What to change." }, model: { type: "string", description: "opus | fable | sol | astra | swe-2 (default opus)." } },
+      required: ["studio_id", "description"],
+    },
+    callers: ["agent", "user"],
+    run: async (ctx, args) => {
+      const s = await session(ctx, args);
+      const r = (await answer(await studios.findStudio(s, str(args.studio_id)))) as { studio: { id: string } };
+      return json(await answer(await (await import("../studio-versions")).redesignStudio(s, r.studio.id, { description: args.description, model: args.model })));
+    },
   },
 ];

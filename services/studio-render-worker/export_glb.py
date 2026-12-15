@@ -14,6 +14,8 @@ from mathutils import Vector
 argv = sys.argv[sys.argv.index("--") + 1:]
 out = os.path.abspath(argv[0])
 tex = int(argv[argv.index("--tex") + 1]) if "--tex" in argv else 512
+# The print face object (an uploaded / agent .blend may name it otherwise; migration 051).
+print_object = argv[argv.index("--print-object") + 1] if "--print-object" in argv else "blanket"
 
 sc = bpy.context.scene
 for o in list(sc.objects):
@@ -30,7 +32,7 @@ for im in bpy.data.images:
             print("skip image", im.name, e)
 
 info = {}
-bl = sc.objects.get("blanket")
+bl = sc.objects.get(print_object)
 if bl:
     dg = bpy.context.evaluated_depsgraph_get()
     ev = bl.evaluated_get(dg)

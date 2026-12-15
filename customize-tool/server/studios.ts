@@ -23,6 +23,8 @@
 import { NextResponse } from "next/server";
 import { CT_TABLES } from "../config";
 import { CT_STUDIO_ASSETS } from "../types/studio";
+import { studioWork } from "./studio-versions";
+import type { CtStudioVersion } from "../types/studio";
 import type { CtStudio, CtStudioCamera, CtStudioConfig, CtStudioDetail, CtStudioEdit, CtStudioKind, CtStudioShot, CtStudioSummary } from "../types/studio";
 import type { CtSession } from "./supabase";
 
@@ -159,7 +161,11 @@ export async function getStudio(s: CtSession, id: string): Promise<NextResponse>
       .eq("studio_id", id)
       .returns<Array<{ base: { id: string; name: string } | null }>>(),
   ]);
-  const detail: CtStudioDetail = { studio, shots: shots ?? [], bases: (links ?? []).map((l) => l.base).filter((b): b is { id: string; name: string } => !!b) };
+  const [{ data: versions }, work] = await Promise.all([
+    s.supabase.from(CT_TABLES.studioVersions).select("*").eq("studio_id", id).order("n", { ascending: false }).returns<CtStudioVersion[]>(),
+    studioWork(s.supabase, id),
+  ]);
+  const detail: CtStudioDetail = { studio, shots: shots ?? [], bases: (links ?? []).map((l) => l.base).filter((b): b is { id: string; name: string } => !!b), versions: versions ?? [], work };
   return NextResponse.json(detail);
 }
 
@@ -481,8 +487,17 @@ export async function duplicateStudio(s: CtSession, id: string, raw: unknown): P
     if (!clash?.length) break;
     name = `${base} (bản sao ${k})`;
   }
-  const { data: copy, error } = await s.supabase.from(CT_TABLES.studios).insert({ user_id: s.user.id, name, kind: src.kind, config, edits: src.edits ?? [] }).select("*").single<CtStudio>();
+  const { data: copy, error } = await s.supabase
+    .from(CT_TABLES.studios)
+    .insert({ user_id: s.user.id, name, kind: src.kind, config, edits: src.edits ?? [], source: src.source ?? "script", print_object: src.print_object ?? "blanket", print_material: src.print_material ?? "front" })
+    .select("*")
+    .single<CtStudio>();
   if (error) return dbError(error);
+  // A file studio (upload / agent) cannot be rebuilt from parameters: the copy starts from the same files, version 1.
+  if ((src.source ?? "script") !== "script" && src.blend_url) {
+    const { addVersion } = await import("./studio-versions");
+    await addVersion(s.supabase, copy.id, { source: src.source, note: `Nhân bản từ S${src.code} bản ${src.version}`, user_id: s.user.id, blend_url: src.blend_url, glb_url: src.glb_url, files_bytes: src.files_bytes, objects: src.objects, blanket: src.config?.blanket ?? null });
+  }
   const { data: shots } = await s.supabase.from(CT_TABLES.studioShots).select("*").eq("studio_id", id).returns<CtStudioShot[]>();
   if (shots?.length)
     await s.supabase.from(CT_TABLES.studioShots).insert(shots.map((x) => ({ studio_id: copy.id, user_id: s.user.id, name: x.name, camera: x.camera, seed: x.seed, relight_prompt: x.relight_prompt ?? null, status: "new", template: {} })));

@@ -4,7 +4,7 @@ import { CT_CONFIG } from "../config";
 import type { MoveCam, MoveKind, MovePlan } from "./studio-moves";
 
 export type MoveBody = { from_shot: string; to_shot?: string; kind?: MoveKind; text?: string; seconds?: number; fps?: number; amount?: number };
-import type { CtRenderJob, CtStudio, CtStudioCamera, CtStudioConfig, CtStudioDetail, CtStudioEdit, CtStudioKind, CtStudioShot, CtStudioSummary } from "../types/studio";
+import type { CtRenderJob, CtStudio, CtStudioCamera, CtStudioConfig, CtStudioDetail, CtStudioEdit, CtStudioKind, CtStudioShot, CtStudioSummary, CtStudioVersion } from "../types/studio";
 
 async function call<T>(path: string, init?: RequestInit): Promise<T> {
   const res = await fetch(`${CT_CONFIG.apiBase}/${path}`, init);
@@ -53,5 +53,10 @@ export const studioApi = {
   productShots: (productId: string) => call<ProductShots>(`products/${productId}/shots`),
   setProductShots: (productId: string, ids: string[]) => call<ProductShots>(`products/${productId}/shots`, json("PUT", { shot_ids: ids })),
   jobs: (shotId: string) => call<{ jobs: CtRenderJob[] }>(`render-jobs?shot=${shotId}`).then((r) => r.jobs),
+  versions: (id: string) => call<{ versions: CtStudioVersion[] }>(`studios/${id}/versions`).then((r) => r.versions),
+  restore: (id: string, n: number) => call<{ studio: CtStudio }>(`studios/${id}/versions/${n}/restore`, json("POST", {})).then((r) => r.studio),
+  upload: (form: FormData) => call<{ studio: CtStudio; job: CtRenderJob }>("studios/upload", { method: "POST", body: form }),
+  design: (body: { description: string; model?: string; size?: string; fabric?: string; name?: string }) => call<{ studio: CtStudio; job: CtRenderJob }>("studios/design", json("POST", body)),
+  redesign: (id: string, body: { description: string; model?: string }) => call<{ job: CtRenderJob }>(`studios/${id}/redesign`, json("POST", body)).then((r) => r.job),
   renderShot: (studioId: string, shotId: string) => call<{ job: CtRenderJob }>(`studios/${studioId}/shots/${shotId}/render`, json("POST", {})).then((r) => r.job),
 };

@@ -17,6 +17,9 @@
  *   POST   render-worker/jobs/:id/files     multipart: file, name (worker) → { url }   ≤ 200 MB, under the job's folder
  *   POST   render-worker/jobs/:id/done      { worker, result: { files: {name: url}, ... }, log? } → { ok }
  *   POST   render-worker/jobs/:id/fail      { worker, error, log?, retry? } → { ok }   retry = back in the queue
+ *
+ * Kinds import (an uploaded .blend → .glb + objects) and design_studio (the studio agent) end as a studio version —
+ * server/studio-versions.ts (migration 051).
  */
 
 import { timingSafeEqual } from "node:crypto";
@@ -24,9 +27,10 @@ import { NextResponse } from "next/server";
 import { CT_TABLES } from "../config";
 import type { CtRenderJob, CtRenderJobKind, CtStudio, CtStudioShot } from "../types/studio";
 import { r2Configured, r2Put, r2PublicUrl } from "./r2";
+import { addVersion, finishStudioJob } from "./studio-versions";
 import { ctServiceClient, type CtSession } from "./supabase";
 
-const KINDS: CtRenderJobKind[] = ["template", "apply", "video", "scene"];
+const KINDS: CtRenderJobKind[] = ["template", "apply", "video", "scene", "import", "design_studio"];
 const OPEN = ["pending", "running"];
 const MAX_FILE = 200 * 1024 * 1024;
 const NAME = /^[a-z0-9][a-z0-9._-]{0,80}$/i;
@@ -53,7 +57,10 @@ export async function renderShot(s: CtSession, studioId: string, shotId: string)
   if (open) return NextResponse.json({ job: open, queued: false });
   const { data: studio } = await s.supabase.from(CT_TABLES.studios).select("*").eq("id", studioId).maybeSingle<CtStudio>();
   if (!studio) return jsonError("Không tìm thấy studio", 404);
-  const input = { studio: { id: studio.id, name: studio.name, kind: studio.kind, blend_url: studio.blend_url, config: studio.config, edits: studio.edits ?? [] }, shot: { id: shot.id, name: shot.name, camera: shot.camera, seed: shot.seed } };
+  const input = {
+    studio: { id: studio.id, name: studio.name, kind: studio.kind, blend_url: studio.blend_url, config: studio.config, edits: studio.edits ?? [], version: studio.version ?? 0, source: studio.source ?? "script", print_object: studio.print_object ?? "blanket", print_material: studio.print_material ?? "front" },
+    shot: { id: shot.id, name: shot.name, camera: shot.camera, seed: shot.seed },
+  };
   const { data: job, error } = await s.supabase
     .from(CT_TABLES.renderJobs)
     .insert({ user_id: s.user.id, kind: "template", studio_id: studioId, shot_id: shotId, input })
@@ -68,6 +75,7 @@ export async function renderShot(s: CtSession, studioId: string, shotId: string)
 export async function buildStudioScene(s: CtSession, studioId: string): Promise<NextResponse> {
   const { data: studio } = await s.supabase.from(CT_TABLES.studios).select("*").eq("id", studioId).maybeSingle<CtStudio>();
   if (!studio) return jsonError("Không tìm thấy studio", 404);
+  if ((studio.source ?? "script") !== "script") return jsonError("Studio này từ file nạp / agent dựng — không dựng lại từ tham số được; nạp bản mới hoặc «Sửa bằng mô tả»", 409);
   const { data: open } = await s.supabase.from(CT_TABLES.renderJobs).select("*").eq("studio_id", studioId).eq("kind", "scene").in("status", OPEN).limit(1).maybeSingle<CtRenderJob>();
   if (open) return NextResponse.json({ job: open, queued: false });
   const seed = studio.config.glb_seed ?? studio.config.seeds?.[0] ?? 1;
@@ -206,7 +214,10 @@ export function workerDone(authorization: string | null, id: string, raw: unknow
     if (error) return jsonError(error.message, 500);
     if (job.shot_id && job.kind === "template") {
       const files = obj(result.files);
-      await db.from(CT_TABLES.studioShots).update({ status: "ready", template: files, error: null }).eq("id", job.shot_id);
+      // Kept per studio version (migration 051): going back to this version reuses the render.
+      const ver = String(obj(obj(job.input).studio).version ?? 0);
+      const { data: sh } = await db.from(CT_TABLES.studioShots).select("renders").eq("id", job.shot_id).maybeSingle<{ renders: Record<string, unknown> | null }>();
+      await db.from(CT_TABLES.studioShots).update({ status: "ready", template: files, error: null, renders: { ...(sh?.renders ?? {}), [ver]: files } }).eq("id", job.shot_id);
     }
     if (job.kind === "apply") {
       const image = String(obj(result.files).image ?? "");
@@ -216,14 +227,21 @@ export function workerDone(authorization: string | null, id: string, raw: unknow
     if (job.studio_id && job.kind === "scene") {
       const files = obj(result.files);
       const { data: st } = await db.from(CT_TABLES.studios).select("config").eq("id", job.studio_id).maybeSingle<{ config: Record<string, unknown> }>();
-      const config = { ...(st?.config ?? {}), ...(result.blanket ? { blanket: result.blanket } : {}), glb_seed: Number(obj(job.input).seed ?? 1) };
-      const patch: Record<string, unknown> = { blend_url: files.blend ?? null, glb_url: files.glb ?? null, config };
-      // Migration 050: the scene's objects (names an agent can edit) and the files' sizes.
-      if (Array.isArray(result.objects)) patch.objects = result.objects.slice(0, 300);
+      await db.from(CT_TABLES.studios).update({ config: { ...(st?.config ?? {}), glb_seed: Number(obj(job.input).seed ?? 1) } }).eq("id", job.studio_id);
       const bytes = (v: unknown) => (typeof v === "number" && v > 0 ? v : undefined);
-      patch.files_bytes = { blend: bytes(result.blend_bytes), glb: bytes(result.glb_bytes) };
-      await db.from(CT_TABLES.studios).update(patch).eq("id", job.studio_id);
+      // Migration 051: every build is a version (objects = names an agent can edit, files' sizes).
+      await addVersion(db, job.studio_id, {
+        source: "script",
+        note: "Dựng từ tham số",
+        user_id: job.user_id,
+        blend_url: (files.blend as string) ?? null,
+        glb_url: (files.glb as string) ?? null,
+        files_bytes: { blend: bytes(result.blend_bytes), glb: bytes(result.glb_bytes) },
+        objects: Array.isArray(result.objects) ? result.objects : [],
+        blanket: result.blanket ?? null,
+      });
     }
+    if (job.kind === "import" || job.kind === "design_studio") await finishStudioJob(db, job, result);
     return NextResponse.json({ ok: true });
   });
 }

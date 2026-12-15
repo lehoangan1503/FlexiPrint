@@ -9,7 +9,7 @@
  */
 
 import { useCallback, useEffect, useRef, useState } from "react";
-import { Camera, ImagePlus, Loader2, Plus, RefreshCw, Trash2 } from "lucide-react";
+import { Camera, Check, ImagePlus, Loader2, Pencil, Plus, RefreshCw, RotateCcw, RotateCw, Trash2, X } from "lucide-react";
 import type { CtRenderJob, CtStudio, CtStudioDetail, CtStudioShot } from "../../types/studio";
 import { studioApi } from "../../lib/studio-api";
 import { STUDIO_ASPECTS } from "../../lib/studio-camera";
@@ -139,6 +139,10 @@ function StudioPanel({ studioId, products, onMockup }: { studioId: string; produ
   const [shotName, setShotName] = useState("");
   const [saving, setSaving] = useState(false);
   const [building, setBuilding] = useState(false);
+  // The shot whose name is being edited (also opened right after a shot is saved without a name).
+  const [renaming, setRenaming] = useState<string | null>(null);
+  // The shot last brought into the viewer (its name was clicked): "Cập nhật góc" writes the view back to it.
+  const [current, setCurrent] = useState<string | null>(null);
   const [loaded, setLoaded] = useState(false);
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const boxRef = useRef<HTMLDivElement>(null);
@@ -202,9 +206,13 @@ function StudioPanel({ studioId, products, onMockup }: { studioId: string; produ
     if (!v) return;
     setSaving(true);
     try {
-      await studioApi.saveShot(studio.id, { name: shotName.trim() || `Góc ${shots.length + 1}`, camera: v.getCamera(), seed: studio.config.glb_seed ?? 1 });
+      const unnamed = !shotName.trim();
+      const shot = await studioApi.saveShot(studio.id, { name: shotName.trim() || `Góc ${shots.length + 1}`, camera: v.getCamera(), seed: studio.config.glb_seed ?? 1 });
       setShotName("");
       await reload();
+      setCurrent(shot.id);
+      // Saved without a name: the cursor goes to the new card's name box.
+      if (unnamed) setRenaming(shot.id);
     } catch (e) {
       setError((e as Error).message);
     } finally {
@@ -248,6 +256,17 @@ function StudioPanel({ studioId, products, onMockup }: { studioId: string; produ
               <span className="w-10 tabular-nums">{lens} mm</span>
             </label>
             <CtInput value={shotName} onChange={(e) => setShotName(e.target.value)} placeholder="Tên góc (vd. Cận chăn trên giường)" className="w-60" />
+            <span className="inline-flex items-center gap-0.5">
+              <CtButton size="sm" variant="ghost" disabled={!loaded} aria-label="Xoay khung 90° ngược chiều kim đồng hồ" title="Xoay khung 90° ngược chiều kim đồng hồ" onClick={() => viewerRef.current?.rollBy(-90)}>
+                <RotateCcw className="h-3.5 w-3.5" />
+              </CtButton>
+              <CtButton size="sm" variant="ghost" disabled={!loaded} aria-label="Xoay khung 180°" title="Xoay khung 180° (lộn ngược ảnh)" onClick={() => viewerRef.current?.rollBy(180)}>
+                180°
+              </CtButton>
+              <CtButton size="sm" variant="ghost" disabled={!loaded} aria-label="Xoay khung 90° theo chiều kim đồng hồ" title="Xoay khung 90° theo chiều kim đồng hồ" onClick={() => viewerRef.current?.rollBy(90)}>
+                <RotateCw className="h-3.5 w-3.5" />
+              </CtButton>
+            </span>
             <CtButton size="sm" variant="primary" disabled={saving || !loaded} onClick={() => void saveShot()}>
               {saving ? <Loader2 className="mr-1 h-3.5 w-3.5 animate-spin" /> : <Camera className="mr-1 h-3.5 w-3.5" />} Lưu góc này
             </CtButton>
@@ -270,15 +289,54 @@ function StudioPanel({ studioId, products, onMockup }: { studioId: string; produ
                 <div className="flex aspect-[4/5] w-full items-center justify-center bg-neutral-100 text-neutral-700 dark:bg-neutral-900 dark:text-neutral-300">{STATUS[s.status]}</div>
               )}
               <div className="flex items-center gap-1 p-1.5">
-                <button type="button" className="min-h-6 truncate text-left font-medium hover:underline" title="Xem lại góc này trong cảnh 3D" onClick={() => viewerRef.current?.setCamera(s.camera)}>
-                  {s.name}
-                </button>
+                {renaming === s.id ? (
+                  <ShotRename
+                    name={s.name}
+                    onCancel={() => setRenaming(null)}
+                    onSave={async (name) => {
+                      await studioApi.updateShot(studio.id, s.id, { name }).then(reload, (e: Error) => setError(e.message));
+                      setRenaming(null);
+                    }}
+                  />
+                ) : (
+                  <>
+                    <button
+                      type="button"
+                      className={`min-h-6 truncate text-left font-medium hover:underline ${current === s.id ? "text-sky-700 dark:text-sky-300" : ""}`}
+                      title="Đưa cảnh 3D về góc này (rồi xoay lại và bấm Cập nhật góc)"
+                      onClick={() => {
+                        viewerRef.current?.setCamera(s.camera);
+                        setCurrent(s.id);
+                      }}
+                    >
+                      {s.name}
+                    </button>
+                    <button type="button" aria-label="Đổi tên góc" title="Đổi tên góc" className="inline-flex h-6 w-6 shrink-0 items-center justify-center rounded text-muted-foreground hover:text-foreground" onClick={() => setRenaming(s.id)}>
+                      <Pencil className="h-3.5 w-3.5" />
+                    </button>
+                  </>
+                )}
                 <span className={`ml-auto shrink-0 ${s.status === "failed" ? "text-red-600 dark:text-red-400" : "text-muted-foreground"}`}>{STATUS[s.status]}</span>
               </div>
               <div className="flex items-center gap-1 px-1.5 pb-1.5">
                 {(s.status === "new" || s.status === "failed" || s.status === "ready") && (
                   <CtButton size="sm" onClick={() => void studioApi.renderShot(studio.id, s.id).then(reload, (e: Error) => setError(e.message))}>
                     {s.status === "ready" ? "Dựng lại" : "Dựng khung mẫu"}
+                  </CtButton>
+                )}
+                {current === s.id && loaded && (
+                  <CtButton
+                    size="sm"
+                    title="Ghi đè góc này bằng khung nhìn đang thấy trên cảnh 3D"
+                    onClick={async () => {
+                      const v = viewerRef.current;
+                      if (!v) return;
+                      const lose = s.status === "ready" || s.status === "failed";
+                      if (lose && !(await ctConfirm({ title: `Cập nhật “${s.name}” theo khung nhìn hiện tại?`, message: "Khung mẫu đã dựng của góc này sẽ bỏ đi, góc về «chưa dựng» — bấm Dựng khung mẫu lại sau.", confirmLabel: "Cập nhật góc" }))) return;
+                      await studioApi.updateShot(studio.id, s.id, { camera: v.getCamera() }).then(reload, (e: Error) => setError(e.message));
+                    }}
+                  >
+                    Cập nhật góc
                   </CtButton>
                 )}
                 <CtButton
@@ -305,7 +363,10 @@ function StudioPanel({ studioId, products, onMockup }: { studioId: string; produ
 
 /** A ready shot → one product's design on it (+ GPT relight). Polls the job until the mockup(s) are on the product. */
 function ShotMockup({ studioId, shot, products, onDone }: { studioId: string; shot: CtStudioShot; products: ProductRef[]; onDone: () => void }) {
-  const [productId, setProductId] = useState<string>(products[0]?.id ?? "");
+  const TEST = "__file";
+  const [productId, setProductId] = useState<string>(products[0]?.id ?? TEST);
+  const [file, setFile] = useState<string | null>(null);
+  const [fileName, setFileName] = useState("");
   const [relight, setRelight] = useState(false);
   const [job, setJob] = useState<CtRenderJob | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -321,28 +382,47 @@ function ShotMockup({ studioId, shot, products, onDone }: { studioId: string; sh
     return () => clearInterval(t);
   }, [job, finished, shot.id]);
   useEffect(() => {
-    if (finished && job?.status === "done") onDone();
+    if (finished && job?.status === "done" && (job.input as { product_id?: string | null }).product_id) onDone();
     // once per finished job
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [finished, job?.id]);
 
-  if (!products.length) return <p className="px-1.5 pb-1.5 text-muted-foreground">Base chưa có sản phẩm để dán design.</p>;
   const busy = !!job && !finished;
   const step = !job ? "" : job.status === "pending" ? "Đang chờ máy dựng…" : job.status === "running" ? "Máy dựng đang dán design…" : r.relight === "running" ? "GPT đang làm lại ánh sáng (1–3 phút)…" : "";
   return (
     <div className="space-y-1.5 border-t px-1.5 py-1.5">
-      <CtSelect<string> value={productId} onChange={setProductId} placeholder="Chọn sản phẩm" options={products.map((p) => ({ value: p.id, label: p.name }))} />
+      <CtSelect<string> value={productId} onChange={setProductId} placeholder="Chọn sản phẩm" ariaLabel="Design để dán" options={[...products.map((p) => ({ value: p.id, label: p.name })), { value: TEST, label: "Thử với file design…" }]} />
+      {productId === TEST && (
+        <label className="flex min-h-6 cursor-pointer flex-col gap-0.5">
+          <span className="text-muted-foreground">Ảnh thử không vào Mockups của sản phẩm nào.</span>
+          <input
+            type="file"
+            accept="image/png,image/jpeg,image/webp"
+            aria-label="File design để thử"
+            className="text-xs file:mr-2 file:rounded file:border file:bg-transparent file:px-2 file:py-1 file:text-xs"
+            onChange={(e) => {
+              const f = e.target.files?.[0];
+              if (!f) return;
+              setFileName(f.name);
+              const r = new FileReader();
+              r.onload = () => setFile(String(r.result));
+              r.readAsDataURL(f);
+            }}
+          />
+          {fileName && <span className="truncate">{fileName}</span>}
+        </label>
+      )}
       <label className="flex min-h-6 items-center gap-1.5">
         <input type="checkbox" className="h-4 w-4" checked={relight} onChange={(e) => setRelight(e.target.checked)} />
         Làm lại ánh sáng GPT (tốn 1 lượt ảnh)
       </label>
       <CtButton
         size="sm"
-        disabled={busy || !productId}
+        disabled={busy || !productId || (productId === TEST && !file)}
         onClick={async () => {
           setError(null);
           try {
-            setJob(await studioApi.mockup(studioId, shot.id, { product_id: productId, relight }));
+            setJob(await studioApi.mockup(studioId, shot.id, productId === TEST ? { design_data: file!, relight } : { product_id: productId, relight }));
           } catch (e) {
             setError((e as Error).message);
           }
@@ -368,3 +448,31 @@ function ShotMockup({ studioId, shot, products, onDone }: { studioId: string; sh
   );
 }
 
+
+function ShotRename({ name, onSave, onCancel }: { name: string; onSave: (name: string) => void | Promise<void>; onCancel: () => void }) {
+  const [v, setV] = useState(name);
+  const ref = useRef<HTMLInputElement>(null);
+  useEffect(() => {
+    ref.current?.focus();
+    ref.current?.select();
+  }, []);
+  const ok = () => (v.trim() && v.trim() !== name ? void onSave(v.trim()) : onCancel());
+  return (
+    <span className="flex min-w-0 flex-1 items-center gap-0.5">
+      <input
+        ref={ref}
+        value={v}
+        onChange={(e) => setV(e.target.value)}
+        onKeyDown={(e) => (e.key === "Enter" ? ok() : e.key === "Escape" ? onCancel() : undefined)}
+        aria-label="Tên góc"
+        className="h-7 min-w-0 flex-1 rounded border bg-transparent px-1.5 text-xs"
+      />
+      <button type="button" aria-label="Lưu tên" title="Lưu tên" className="inline-flex h-6 w-6 items-center justify-center rounded hover:bg-muted" onClick={ok}>
+        <Check className="h-3.5 w-3.5" />
+      </button>
+      <button type="button" aria-label="Huỷ đổi tên" title="Huỷ" className="inline-flex h-6 w-6 items-center justify-center rounded hover:bg-muted" onClick={onCancel}>
+        <X className="h-3.5 w-3.5" />
+      </button>
+    </span>
+  );
+}

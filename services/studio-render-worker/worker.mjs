@@ -147,7 +147,7 @@ async function runTemplate(job, dir, setStop) {
   const c = studio.config ?? {};
   const cam = shot.camera;
   const camFile = join(dir, "camera.json");
-  await writeFile(camFile, JSON.stringify({ name: "shot", position: cam.position, target: cam.target, lens: cam.lens, aspect: cam.aspect }));
+  await writeFile(camFile, JSON.stringify({ name: "shot", position: cam.position, target: cam.target, lens: cam.lens, aspect: cam.aspect, ...(cam.up ? { up: cam.up } : {}) }));
   // The template's print face is plain white; studio_room.py still wants a picture for it.
   const white = join(SCRIPTS, "..", "assets", "white.png");
   const args = [

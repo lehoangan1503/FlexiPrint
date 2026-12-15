@@ -40,13 +40,31 @@ function jsonError(message: string, status: number): NextResponse {
 export async function studioMockup(s: CtSession, studioId: string, shotId: string, raw: unknown): Promise<NextResponse> {
   const b = raw && typeof raw === "object" ? (raw as Record<string, unknown>) : {};
   const productId = typeof b.product_id === "string" ? b.product_id : "";
-  if (!/^[0-9a-f-]{36}$/i.test(productId)) return jsonError("Thiếu product_id", 400);
+  // A loose design file to try (chúa thượng 15/12: "test mockup trên 1 design"): the picture stays on the job only,
+  // never in any product's Mockups.
+  const file = typeof b.design_data === "string" ? b.design_data : "";
+  if (!productId && !file) return jsonError("Cần product_id hoặc design_data (ảnh design data:image/png|jpeg;base64,…)", 400);
+  if (productId && !/^[0-9a-f-]{36}$/i.test(productId)) return jsonError("product_id không hợp lệ", 400);
   const relight = b.relight === true;
   const { data: shot } = await s.supabase.from(CT_TABLES.studioShots).select("*").eq("id", shotId).eq("studio_id", studioId).maybeSingle<CtStudioShot>();
   if (!shot) return jsonError("Không tìm thấy góc máy", 404);
   const t = shot.template;
   if (shot.status !== "ready" || !t.image || !t.light || !t.uv) return jsonError("Góc này chưa có khung mẫu — bấm Dựng khung mẫu trước", 409);
-  const { data: product } = await s.supabase.from(CT_TABLES.products).select("*").eq("id", productId).maybeSingle<CtProduct>();
+  let design: Buffer;
+  let product: CtProduct | null = null;
+  if (!productId) {
+    const m = /^data:image\/(png|jpeg|jpg|webp);base64,([A-Za-z0-9+/=\s]+)$/.exec(file);
+    if (!m) return jsonError("design_data phải là ảnh PNG/JPEG/WebP dạng data URL", 400);
+    const raw = Buffer.from(m[2], "base64");
+    if (raw.length > 25 * 1024 * 1024) return jsonError("Ảnh design quá 25 MB", 413);
+    try {
+      design = await sharp(raw).rotate().resize(DESIGN_SIDE, DESIGN_SIDE, { fit: "inside", withoutEnlargement: true }).flatten({ background: "#ffffff" }).png().toBuffer();
+    } catch {
+      return jsonError("Không đọc được ảnh design", 400);
+    }
+  } else {
+  const { data: prod } = await s.supabase.from(CT_TABLES.products).select("*").eq("id", productId).maybeSingle<CtProduct>();
+  product = prod ?? null;
   if (!product || (product.user_id !== s.user.id && !(await isAdmin(s)))) return jsonError("Không có quyền sửa sản phẩm này", 403);
   if ((product.kind ?? "artwork") !== "product") return jsonError("Đây là artwork — mockup làm trên sản phẩm", 400);
 
@@ -55,7 +73,6 @@ export async function studioMockup(s: CtSession, studioId: string, shotId: strin
   if (!bundle) return jsonError("Không đọc được thiết kế của sản phẩm", 404);
   const { normalizeProductConfig } = await import("../lib/design");
   const side = Math.min(DESIGN_SIDE, Math.max(bundle.spec?.width ?? 2000, bundle.spec?.height ?? 2000));
-  let design: Buffer;
   try {
     design = await renderArtwork(bundle, normalizeProductConfig(product.config).samples, side, "print", { withMain: true });
   } catch (e) {
@@ -63,12 +80,13 @@ export async function studioMockup(s: CtSession, studioId: string, shotId: strin
   }
   // The print sheet's empty margin stays white on the blanket (the template's face is white).
   design = await sharp(design).flatten({ background: "#ffffff" }).png().toBuffer();
+  }
   // A template whose uv runs mirrored (studio_room.py bed, measured 2026-12-14: text came out back to front) gets
   // the design mirrored first, so the print reads the right way round.
   const mirrored = await uvMirrored(await fetchImage(t.uv)).catch(() => false);
   if (mirrored) design = await sharp(design).flop().png().toBuffer();
-  const designUrl = await ctUpload(`studios/${studioId}/${shotId}/designs/${productId}-${Date.now()}.png`, design, "image/png");
-  const input = { template: { image: t.image, light: t.light, uv: t.uv }, design: designUrl, product_id: productId, product_name: product.name, shot_name: shot.name, mirrored, aspect: shot.camera.aspect, relight };
+  const designUrl = await ctUpload(`studios/${studioId}/${shotId}/designs/${productId || "thu"}-${Date.now()}.png`, design, "image/png");
+  const input = { template: { image: t.image, light: t.light, uv: t.uv }, design: designUrl, product_id: productId || null, product_name: product?.name ?? null, test: !productId, shot_name: shot.name, mirrored, aspect: shot.camera.aspect, relight };
   const { data: job, error } = await s.supabase.from(CT_TABLES.renderJobs).insert({ user_id: s.user.id, kind: "apply", studio_id: studioId, shot_id: shotId, input }).select("*").single<CtRenderJob>();
   if (error) return jsonError(error.message, 500);
   return NextResponse.json({ job }, { status: 201 });
@@ -113,8 +131,21 @@ async function patchResult(db: Db, id: string, patch: Record<string, unknown>): 
 export async function finishApply(db: Db, job: CtRenderJob, image: string): Promise<void> {
   const inp = job.input as { product_id?: string; shot_name?: string; aspect?: number; relight?: boolean; template?: { uv?: string } };
   const userId = job.user_id;
-  if (!inp.product_id || !userId) return;
+  if (!userId) return;
   const name = `Studio 3D · ${inp.shot_name ?? "góc"}`;
+  if (!inp.product_id) {
+    // A loose design tried on the shot: the pictures live on the job only, no product's Mockups.
+    try {
+      await patchResult(db, job.id, { mockup: image, relight: inp.relight ? "running" : null });
+      if (!inp.relight || !inp.template?.uv) return;
+      const lit = await relight(await fetchImage(image), await fetchImage(inp.template.uv), inp.aspect ?? 0.8);
+      const url = await ctUpload(`studios/${job.studio_id}/${job.shot_id}/tests/${job.id}-relight.jpg`, lit.picture, "image/jpeg");
+      await patchResult(db, job.id, { relight: "done", relight_url: url, relight_raw: lit.rawUrl });
+    } catch (e) {
+      await patchResult(db, job.id, { relight: inp.relight ? `failed: ${e instanceof Error ? e.message : e}` : null });
+    }
+    return;
+  }
   try {
     const blender = await fetchImage(image);
     const a = await insertAssetAs(db, userId, { productId: inp.product_id, role: "mockup", parentId: null, generationId: null, name, data: blender, meta: {} });

@@ -32,6 +32,18 @@ if opt.get("--design"):
                 if n.type == "TEX_IMAGE" and n.image and n.image.name.lower().startswith("white"):
                     n.image = img
 
+def look(p, t, up):
+    """Same as studio_room.py cam_rot: look from p at t with the frame's up (roll); no up → to_track_quat as before."""
+    from mathutils import Matrix
+    fw = (t - p).normalized()
+    if up:
+        u = Vector(up); u = u - fw * u.dot(fw)
+        if u.length > 1e-6:
+            u.normalize()
+            return Matrix((fw.cross(u), u, -fw)).transposed().to_quaternion()
+    return fw.to_track_quat("-Z", "Y")
+
+
 frames = spec["frames"]
 fps = int(spec.get("fps", 24))
 aspect = float(spec.get("aspect", 0.8))
@@ -66,7 +78,7 @@ sc.camera = cam
 for i, f in enumerate(frames, start=1):
     p, t = Vector(f["position"]), Vector(f["target"])
     cam.location = p
-    cam.rotation_quaternion = (t - p).to_track_quat("-Z", "Y")
+    cam.rotation_quaternion = look(p, t, f.get("up"))
     cam.data.lens = float(f.get("lens", 35))
     cam.keyframe_insert("location", frame=i)
     cam.keyframe_insert("rotation_quaternion", frame=i)

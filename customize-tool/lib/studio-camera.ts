@@ -43,5 +43,36 @@ export const STUDIO_ASPECTS: Array<{ label: string; value: number }> = [
   { label: "16:9 ngang", value: 16 / 9 },
 ];
 
+/**
+ * The frame's "up" (roll), Blender numbers. A shot saved without one is filmed the way Blender's to_track_quat("-Z",
+ * "Y") does it: world Z projected on the picture plane, and straight down / up → +Y. That guess is what turned
+ * "Góc 5" (looking straight down, pillows at the top in the viewer) upside down on 15/12/2026 — so shots now carry
+ * the viewer's own up, and the render machine uses it.
+ */
+export function defaultUp(position: Vec3, target: Vec3): Vec3 {
+  const f = norm(sub(target, position));
+  if (Math.abs(f[2]) > 0.9999) return [0, 1, 0];
+  return norm(sub([0, 0, 1], scale(f, f[2])));
+}
+
+/** The up turned by deg degrees around the viewing direction (+ = the picture turns clockwise). */
+export function rollUp(position: Vec3, target: Vec3, up: Vec3 | undefined, deg: number): Vec3 {
+  const f = norm(sub(target, position));
+  const u = up ?? defaultUp(position, target);
+  const a = (-deg * Math.PI) / 180;
+  // Rodrigues around f (u ⟂ f).
+  const r = add(scale(u, Math.cos(a)), scale(cross(f, u), Math.sin(a)));
+  return roundVec(norm(r));
+}
+
+const sub = (a: Vec3, b: Vec3): Vec3 => [a[0] - b[0], a[1] - b[1], a[2] - b[2]];
+const add = (a: Vec3, b: Vec3): Vec3 => [a[0] + b[0], a[1] + b[1], a[2] + b[2]];
+const scale = (a: Vec3, k: number): Vec3 => [a[0] * k, a[1] * k, a[2] * k];
+const cross = (a: Vec3, b: Vec3): Vec3 => [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]];
+const norm = (a: Vec3): Vec3 => {
+  const l = Math.hypot(a[0], a[1], a[2]) || 1;
+  return [a[0] / l, a[1] / l, a[2] / l];
+};
+
 const round = (v: number) => Math.round(v * 10000) / 10000;
 export const roundVec = (v: Vec3): Vec3 => [round(v[0]), round(v[1]), round(v[2])];

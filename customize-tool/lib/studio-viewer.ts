@@ -14,6 +14,8 @@ export interface StudioViewCamera {
   target: Vec3;
   lens: number;
   aspect: number;
+  /** The frame's up (Blender unit vector) — the roll the render machine must use (lib/studio-camera.ts defaultUp). */
+  up?: Vec3;
 }
 
 export interface StudioViewer {
@@ -24,6 +26,8 @@ export interface StudioViewer {
   /** Frame size in CSS px (the canvas keeps the chosen aspect inside it). */
   resize(width: number, height: number): void;
   onChange(fn: () => void): void;
+  /** Turn the frame by deg degrees (+ = picture turns clockwise), kept while orbiting. */
+  rollBy(deg: number): void;
   /** One frame as PNG data url (for the check page). */
   snapshot(): string;
   dispose(): void;
@@ -52,6 +56,11 @@ export function createStudioViewer(canvas: HTMLCanvasElement): StudioViewer {
 
   let lens = 35;
   let aspect = 0.8;
+  // Extra roll (radians) on top of OrbitControls' own (which keeps world up): set by a saved shot's up or "Xoay 90°".
+  let roll = 0;
+  const applyRoll = () => {
+    if (roll) camera.rotateZ(roll);
+  };
   const listeners: Array<() => void> = [];
   let raf = 0;
   let disposed = false;
@@ -68,6 +77,7 @@ export function createStudioViewer(canvas: HTMLCanvasElement): StudioViewer {
   const tick = () => {
     if (disposed) return;
     controls.update();
+    applyRoll();
     renderer.render(scene, camera);
     raf = requestAnimationFrame(tick);
   };
@@ -97,6 +107,8 @@ export function createStudioViewer(canvas: HTMLCanvasElement): StudioViewer {
         target: roundVec(threeToBlender([controls.target.x, controls.target.y, controls.target.z])),
         lens: Math.round(lens * 10) / 10,
         aspect,
+        // What is really "up" on screen now (OrbitControls' framing + any roll).
+        up: roundVec(threeToBlender(new THREE.Vector3(0, 1, 0).applyQuaternion(camera.quaternion).toArray() as Vec3)),
       };
     },
     setCamera(c) {
@@ -108,6 +120,19 @@ export function createStudioViewer(canvas: HTMLCanvasElement): StudioViewer {
       fit();
       camera.lookAt(controls.target);
       controls.update();
+      if (c.position || c.target || c.up) {
+        roll = 0;
+        if (c.up) {
+          // Roll = the angle from the controls' own up to the wanted up, around the viewing direction.
+          const want = new THREE.Vector3(...blenderToThree(c.up));
+          const fwd = new THREE.Vector3(0, 0, -1).applyQuaternion(camera.quaternion);
+          const own = new THREE.Vector3(0, 1, 0).applyQuaternion(camera.quaternion);
+          want.addScaledVector(fwd, -want.dot(fwd)).normalize();
+          // rotateZ(θ) turns the camera about its own +Z = −forward, so θ = the signed angle own→want about −forward.
+          roll = -Math.atan2(new THREE.Vector3().crossVectors(own, want).dot(fwd), own.dot(want));
+        }
+      }
+      applyRoll();
       listeners.forEach((f) => f());
     },
     resize(width, height) {
@@ -118,7 +143,15 @@ export function createStudioViewer(canvas: HTMLCanvasElement): StudioViewer {
     onChange(fn) {
       listeners.push(fn);
     },
+    rollBy(deg) {
+      roll += (deg * Math.PI) / 180;
+      controls.update();
+      applyRoll();
+      listeners.forEach((f) => f());
+    },
     snapshot() {
+      controls.update();
+      applyRoll();
       renderer.render(scene, camera);
       return canvas.toDataURL("image/png");
     },

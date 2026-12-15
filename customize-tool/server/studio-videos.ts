@@ -66,7 +66,7 @@ async function planOf(s: CtSession, studioId: string, raw: unknown): Promise<Pla
     ...(num("amount") !== undefined ? { amount: num("amount") } : {}),
     ...(typeof b.ease === "boolean" ? { ease: b.ease } : {}),
   });
-  const cam = (x: CtStudioShot): MoveCam => ({ position: x.camera.position, target: x.camera.target, lens: x.camera.lens });
+  const cam = (x: CtStudioShot): MoveCam => ({ position: x.camera.position, target: x.camera.target, lens: x.camera.lens, ...(x.camera.up ? { up: x.camera.up } : {}) });
   return { plan, frames: moveFrames(plan, cam(from), to ? cam(to) : null), from, to, studio, aspect: from.camera.aspect };
 }
 

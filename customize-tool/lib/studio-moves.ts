@@ -9,7 +9,7 @@
  * by parseMoveText — plain keyword rules, no AI call, so it is free and answers the same every time.
  */
 
-import type { Vec3 } from "./studio-camera";
+import { defaultUp, type Vec3 } from "./studio-camera";
 
 export type MoveKind = "push_in" | "pull_out" | "pan" | "orbit" | "crane_up" | "crane_down" | "between";
 
@@ -17,6 +17,8 @@ export interface MoveCam {
   position: Vec3;
   target: Vec3;
   lens: number;
+  /** The frame's up (roll); none = Blender's default (lib/studio-camera.ts defaultUp). */
+  up?: Vec3;
 }
 
 export interface MovePlan {
@@ -48,6 +50,16 @@ const sub = (a: Vec3, b: Vec3): Vec3 => [a[0] - b[0], a[1] - b[1], a[2] - b[2]];
 const mul = (a: Vec3, k: number): Vec3 => [a[0] * k, a[1] * k, a[2] * k];
 const lerp = (a: Vec3, b: Vec3, k: number): Vec3 => add(a, mul(sub(b, a), k));
 const rotZ = (v: Vec3, rad: number): Vec3 => [v[0] * Math.cos(rad) - v[1] * Math.sin(rad), v[0] * Math.sin(rad) + v[1] * Math.cos(rad), v[2]];
+/** up made square to the view from p to t again, keeping its side (unit). */
+const reUp = (u: Vec3, p: Vec3, t: Vec3): Vec3 => {
+  const f = sub(t, p);
+  const fl = Math.hypot(...f) || 1;
+  const fn = mul(f, 1 / fl);
+  const d = u[0] * fn[0] + u[1] * fn[1] + u[2] * fn[2];
+  const r = sub(u, mul(fn, d));
+  const rl = Math.hypot(...r);
+  return rl > 1e-6 ? mul(r, 1 / rl) : defaultUp(p, t);
+};
 const smooth = (k: number) => k * k * (3 - 2 * k);
 const r4 = (v: number) => Math.round(v * 10000) / 10000;
 const r4v = (v: Vec3): Vec3 => [r4(v[0]), r4(v[1]), r4(v[2])];
@@ -56,30 +68,38 @@ const r4v = (v: Vec3): Vec3 => [r4(v[0]), r4(v[1]), r4(v[2])];
 export function moveAt(plan: MovePlan, from: MoveCam, to: MoveCam | null, k0: number): MoveCam {
   const k = plan.ease ? smooth(Math.min(1, Math.max(0, k0))) : Math.min(1, Math.max(0, k0));
   const { position: p, target: t, lens } = from;
+  const up = from.up;
   switch (plan.kind) {
     case "push_in":
     case "pull_out": {
       const s = (plan.kind === "push_in" ? 1 : -1) * Math.abs(plan.amount) * k;
-      return { position: lerp(p, t, s), target: t, lens };
+      return { position: lerp(p, t, s), target: t, lens, up };
     }
     case "pan": {
       // The camera stays; the point it looks at swings round it (+ = to the left, seen from above: counter-clockwise).
       const d = sub(t, p);
-      return { position: p, target: add(p, rotZ(d, (plan.amount * Math.PI * k) / 180)), lens };
+      const a = (plan.amount * Math.PI * k) / 180;
+      return { position: p, target: add(p, rotZ(d, a)), lens, up: up && rotZ(up, a) };
     }
     case "orbit": {
       const d = sub(p, t);
-      return { position: add(t, rotZ(d, (plan.amount * Math.PI * k) / 180)), target: t, lens };
+      const a = (plan.amount * Math.PI * k) / 180;
+      return { position: add(t, rotZ(d, a)), target: t, lens, up: up && rotZ(up, a) };
     }
     case "crane_up":
     case "crane_down": {
       const dz = (plan.kind === "crane_up" ? 1 : -1) * Math.abs(plan.amount) * k;
       // The camera rises/sinks and keeps looking at the blanket.
-      return { position: add(p, [0, 0, dz]), target: t, lens };
+      // The view tilts as it rises: the up is re-made from the new direction unless the shot had none.
+      const np = add(p, [0, 0, dz]);
+      return { position: np, target: t, lens, up: up && reUp(up, np, t) };
     }
     case "between": {
       const end = to ?? from;
-      return { position: lerp(p, end.position, k), target: lerp(t, end.target, k), lens: lens + (end.lens - lens) * k };
+      const np = lerp(p, end.position, k);
+      const nt = lerp(t, end.target, k);
+      const u = up || end.up ? lerp(up ?? defaultUp(p, t), end.up ?? defaultUp(end.position, end.target), k) : undefined;
+      return { position: np, target: nt, lens: lens + (end.lens - lens) * k, up: u && reUp(u, np, nt) };
     }
   }
 }
@@ -89,7 +109,7 @@ export function moveFrames(plan: MovePlan, from: MoveCam, to: MoveCam | null): M
   const n = Math.max(2, Math.round(plan.seconds * plan.fps));
   return Array.from({ length: n }, (_, i) => {
     const c = moveAt(plan, from, to, i / (n - 1));
-    return { position: r4v(c.position), target: r4v(c.target), lens: Math.round(c.lens * 100) / 100 };
+    return { position: r4v(c.position), target: r4v(c.target), lens: Math.round(c.lens * 100) / 100, ...(c.up ? { up: r4v(c.up) } : {}) };
   });
 }
 

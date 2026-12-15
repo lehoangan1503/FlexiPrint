@@ -40,6 +40,8 @@ export interface CtStudioCamera {
   aspect: number;
   /** Long side in px of the template render. */
   resolution?: number;
+  /** The frame's up (roll), Blender unit vector. Missing on shots saved before 15/12/2026 → lib/studio-camera defaultUp. */
+  up?: [number, number, number];
 }
 
 export type CtStudioShotStatus = "new" | "pending" | "rendering" | "ready" | "failed";

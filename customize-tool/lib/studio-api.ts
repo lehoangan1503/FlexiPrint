@@ -24,8 +24,10 @@ export const studioApi = {
   setBaseStudios: (baseId: string, ids: string[]) => call<{ studios: CtStudio[] }>(`base-products/${baseId}/studios`, json("PUT", { studio_ids: ids })).then((r) => r.studios),
   saveShot: (studioId: string, body: { name: string; camera: CtStudioCamera; seed?: number }) =>
     call<{ shot: CtStudioShot }>(`studios/${studioId}/shots`, json("POST", body)).then((r) => r.shot),
+  updateShot: (studioId: string, shotId: string, body: { name?: string; camera?: CtStudioCamera }) =>
+    call<{ shot: CtStudioShot }>(`studios/${studioId}/shots/${shotId}`, json("PATCH", body)).then((r) => r.shot),
   deleteShot: (studioId: string, shotId: string) => call<void>(`studios/${studioId}/shots/${shotId}`, { method: "DELETE" }),
-  mockup: (studioId: string, shotId: string, body: { product_id: string; relight: boolean }) =>
+  mockup: (studioId: string, shotId: string, body: { product_id?: string; design_data?: string; relight: boolean }) =>
     call<{ job: CtRenderJob }>(`studios/${studioId}/shots/${shotId}/mockup`, json("POST", body)).then((r) => r.job),
   planMove: (studioId: string, body: MoveBody) => call<{ plan: MovePlan; label: string; aspect: number; frames: MoveCam[] }>(`studios/${studioId}/moves/plan`, json("POST", body)),
   renderMove: (studioId: string, body: MoveBody & { product_id?: string; resolution?: number }) =>

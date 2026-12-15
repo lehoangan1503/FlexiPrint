@@ -81,6 +81,15 @@ export function normalizeCamera(raw: unknown): CtStudioCamera {
   const aspect = Number(c.aspect ?? 0.8);
   if (!(aspect >= 0.25 && aspect <= 4)) throw new Error("camera.aspect (rộng/cao) phải trong 0.25–4");
   const out: CtStudioCamera = { position, target, lens, aspect };
+  if (c.up !== undefined && c.up !== null) {
+    const up = vec3(c.up, "up");
+    const f = [target[0] - position[0], target[1] - position[1], target[2] - position[2]];
+    const fl = Math.hypot(f[0], f[1], f[2]);
+    const ul = Math.hypot(up[0], up[1], up[2]);
+    // up must not run along the view (it would say nothing about the roll).
+    if (!(ul > 1e-3) || Math.abs((up[0] * f[0] + up[1] * f[1] + up[2] * f[2]) / (ul * fl)) > 0.999) throw new Error("camera.up phải là hướng lên của khung hình, không trùng hướng nhìn");
+    out.up = [up[0] / ul, up[1] / ul, up[2] / ul].map((v) => Math.round(v * 10000) / 10000) as [number, number, number];
+  }
   if (c.resolution !== undefined) {
     const r = Math.round(Number(c.resolution));
     if (!(r >= 256 && r <= 4096)) throw new Error("camera.resolution phải trong 256–4096 px");

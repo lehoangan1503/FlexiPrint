@@ -131,6 +131,8 @@ flexiprint_save_files (urls → a folder).
   product's design on the shot's template (exact, no AI) → a product mockup "Studio 3D · <shot>"; relight: true adds
   a GPT-relit photo with the Blender print face pasted back ("… · ánh sáng GPT", one paid image call — only when asked).
   Web: base page → Studio 3D → a ready shot → "Dán design". wait_render_job → result.mockup / relight_url.
+  A loose design (not a product yet): studio_mockup {studio_id, shot_id, design_url} — the picture stays on the job.
+  camera.up = the frame's up (roll). Keep it when copying a camera; omit it only for a fresh camera you made.
 - Studio video (since 2026-12-14): words, never keyframes. plan_camera_move {studio_id, from_shot, kind | text,
   to_shot?, seconds?, fps?, amount?} → the plan + first/last camera; tell the user what it will do, then
   render_camera_move (same args + product_id? resolution?) → job; wait_render_job → result.files.video (mp4, EEVEE,

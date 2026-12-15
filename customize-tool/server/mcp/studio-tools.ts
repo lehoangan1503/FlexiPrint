@@ -26,7 +26,7 @@ const CAMERA_ARG = {
   camera: {
     type: "object",
     description:
-      "Blender metres, Z up: {position:[x,y,z], target:[x,y,z] (the point looked at), lens: focal length mm (36 mm sensor; 35 default), aspect: width/height (0.8 = 4:5 default), resolution?: long side px 256–4096}.",
+      "Blender metres, Z up: {position:[x,y,z], target:[x,y,z] (the point looked at), lens: focal length mm (36 mm sensor; 35 default), aspect: width/height (0.8 = 4:5 default), resolution?: long side px 256–4096, up?: [x,y,z] the frame's up (roll) — keep it when copying a camera from get_studio}.",
   },
 };
 const STUDIO_FIELDS = {
@@ -145,13 +145,20 @@ export const CT_MCP_STUDIO_TOOLS: CtMcpTool[] = [
       "Lay a product's design on a saved shot whose template is ready (shot status ready): the render machine pastes the design on the blanket's print face exactly (~1 min incl. queue), the picture is added to the product's mockups as \"Studio 3D · <shot>\". relight: true also has GPT redraw the light as a real photo on the Flexi server (one gpt-image call, ~1–3 min) and pastes the Blender print face back over it — a second mockup \"… · ánh sáng GPT\". Answers the job: wait_render_job, then its result has mockup (url) and relight (running | done | failed: …, relight_url).",
     inputSchema: {
       type: "object",
-      properties: { ...OPT_TASK_ARG, ...STUDIO_ARG, shot_id: { type: "string", description: "A ready shot (get_studio)." }, product_id: { type: "string", description: "The product (kind product) whose design to lay." }, relight: { type: "boolean", description: "Also make the GPT-relit photo (uses image quota)." } },
-      required: ["studio_id", "shot_id", "product_id"],
+      properties: { ...OPT_TASK_ARG, ...STUDIO_ARG, shot_id: { type: "string", description: "A ready shot (get_studio)." }, product_id: { type: "string", description: "The product (kind product) whose design to lay. Or give design_url instead." }, design_url: { type: "string", description: "Try a loose design picture (https url of a PNG/JPEG) instead of a product — the result stays on the job only (result.mockup), no product's Mockups." }, relight: { type: "boolean", description: "Also make the GPT-relit photo (uses image quota)." } },
+      required: ["studio_id", "shot_id"],
     },
     callers: ["agent", "user"],
     run: async (ctx, args) => {
       const { studioMockup } = await import("../studio-mockups");
-      return json(await answer(await studioMockup(await session(ctx, args), idOf(args, "studio_id"), idOf(args, "shot_id"), { product_id: idOf(args, "product_id"), relight: args.relight === true })));
+      let design_data: string | undefined;
+      if (!args.product_id && typeof args.design_url === "string") {
+        const res = await fetch(args.design_url);
+        if (!res.ok) throw new Error(`Không tải được design_url: HTTP ${res.status}`);
+        design_data = `data:${res.headers.get("content-type")?.split(";")[0] || "image/png"};base64,${Buffer.from(await res.arrayBuffer()).toString("base64")}`;
+      }
+      const body = args.product_id ? { product_id: idOf(args, "product_id"), relight: args.relight === true } : { design_data, relight: args.relight === true };
+      return json(await answer(await studioMockup(await session(ctx, args), idOf(args, "studio_id"), idOf(args, "shot_id"), body)));
     },
   },
   {

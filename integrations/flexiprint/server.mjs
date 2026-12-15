@@ -261,6 +261,19 @@ async function uploadImage({ path: raw }) {
   return { url: out.url, width: out.width, height: out.height, next: "Dùng url này cho tool cần ảnh (char_add_reference url, add_template_blank url, …)." };
 }
 
+/** A .blend on this machine → Studio 3D: a new studio or the next version of one (server/studio-versions.ts uploadBlend). */
+async function uploadStudioBlend({ path: raw, studio_id, name, print_object, print_material, note }) {
+  const p = String(raw ?? "").trim().replace(/^~(?=$|\/|\\)/, os.homedir());
+  if (!p || !fs.existsSync(p) || !fs.statSync(p).isFile()) throw new Error(`Không thấy file "${raw}"`);
+  if (!/\.blend$/i.test(p)) throw new Error("Chỉ nhận file .blend");
+  if (fs.statSync(p).size > 400 * 1024 * 1024) throw new Error("File .blend quá 400 MB");
+  const form = new FormData();
+  form.append("file", new Blob([fs.readFileSync(p)], { type: "application/octet-stream" }), path.basename(p));
+  for (const [k, v] of Object.entries({ studio_id, name: name ?? (studio_id ? undefined : path.basename(p, ".blend")), print_object, print_material, note })) if (v) form.append(k, String(v));
+  const out = await call("studios/upload", { method: "POST", body: form });
+  return { studio: { id: out.studio.id, code: out.studio.code, name: out.studio.name }, job: out.job.id, next: "Máy dựng đang xuất bản xem 3D (job import): wait_render_job {job_id}. Xong thành bản mới — list_studio_versions." };
+}
+
 /** Files at public urls (mockups, print files…) → a folder on this machine. */
 async function saveFiles({ urls, folder }) {
   const list = (Array.isArray(urls) ? urls : [urls]).map((u) => String(u ?? "").trim()).filter((u) => /^https?:\/\//.test(u));
@@ -315,6 +328,12 @@ const LOCAL_TOOLS = [
     description: "A picture on THIS machine (png / jpg / webp, ≤ 25 MB) → a public url on flexi2, for the tools that take an image url (char_add_reference, add_template_blank…).",
     inputSchema: { type: "object", properties: { path: { type: "string", description: "Full path, or ~/…" } }, required: ["path"] },
     run: uploadImage,
+  },
+  {
+    name: "flexiprint_upload_studio_blend",
+    description: "A .blend on THIS machine (≤ 400 MB) → Studio 3D: a new studio (name, default the file name) or the next version of one (studio_id). The render machine then exports the web .glb + object list (job import). print_object / print_material = the print face in the file (default blanket / front).",
+    inputSchema: { type: "object", properties: { path: { type: "string", description: "Full path, or ~/…" }, studio_id: { type: "string", description: "Studio id → its next version." }, name: { type: "string" }, print_object: { type: "string" }, print_material: { type: "string" }, note: { type: "string" } }, required: ["path"] },
+    run: uploadStudioBlend,
   },
   {
     name: "flexiprint_save_files",

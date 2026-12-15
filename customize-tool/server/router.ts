@@ -366,8 +366,12 @@ async function route(req: NextRequest, path: string[]): Promise<NextResponse> {
     if (sub === "shots" && path[3] && UUID.test(path[3]) && path[4] === "render" && !path[5] && method === "POST") return renderJobs.renderShot(session, id, path[3]);
     if (sub === "moves" && path[3] === "plan" && !path[4] && method === "POST") return (await import("./studio-videos")).planCameraMove(session, id, await readJson<unknown>(req));
     if (sub === "moves" && path[3] === "render" && !path[4] && method === "POST") return (await import("./studio-videos")).renderCameraMove(session, id, await readJson<unknown>(req));
+    if (sub === "shots" && path[3] && UUID.test(path[3]) && path[4] === "duplicate" && !path[5] && method === "POST") return studios.duplicateShot(session, id, path[3], await readJson<unknown>(req));
     if (sub === "shots" && path[3] && UUID.test(path[3]) && path[4] === "mockup" && !path[5] && method === "POST") return (await import("./studio-mockups")).studioMockup(session, id, path[3], await readJson<unknown>(req));
   }
+  if (head === "studio-shots" && !id && method === "GET") return studios.listReadyShots(session);
+  if (head === "products" && id && UUID.test(id) && sub === "shots" && !path[3] && method === "GET") return studios.productShots(session, id);
+  if (head === "products" && id && UUID.test(id) && sub === "shots" && !path[3] && method === "PUT") return studios.setProductShots(session, id, await readJson<unknown>(req));
   if (head === "render-jobs" && !id && method === "GET") {
     const sp = req.nextUrl.searchParams;
     const pr = sp.get("product");

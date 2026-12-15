@@ -14,6 +14,9 @@ async function call<T>(path: string, init?: RequestInit): Promise<T> {
   return body;
 }
 
+export type ShotWithStudio = CtStudioShot & { studio: Pick<CtStudio, "id" | "name" | "kind" | "config"> | null };
+export type ProductShots = { base_product_id: string | null; base: ShotWithStudio[]; pinned: ShotWithStudio[] };
+
 const json = (method: string, body: unknown): RequestInit => ({ method, headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
 
 export const studioApi = {
@@ -39,6 +42,10 @@ export const studioApi = {
   dismiss: (jobId: string) => call<{ ok: true }>(`render-jobs/${jobId}/dismiss`, json("POST", {})),
   setShotPrompt: (studioId: string, shotId: string, relight_prompt: string) =>
     call<{ shot: CtStudioShot }>(`studios/${studioId}/shots/${shotId}`, json("PATCH", { relight_prompt })).then((r) => r.shot),
+  duplicateShot: (studioId: string, shotId: string, name?: string) => call<{ shot: CtStudioShot }>(`studios/${studioId}/shots/${shotId}/duplicate`, json("POST", { name })).then((r) => r.shot),
+  readyShots: () => call<{ shots: ShotWithStudio[] }>("studio-shots").then((r) => r.shots),
+  productShots: (productId: string) => call<ProductShots>(`products/${productId}/shots`),
+  setProductShots: (productId: string, ids: string[]) => call<ProductShots>(`products/${productId}/shots`, json("PUT", { shot_ids: ids })),
   jobs: (shotId: string) => call<{ jobs: CtRenderJob[] }>(`render-jobs?shot=${shotId}`).then((r) => r.jobs),
   renderShot: (studioId: string, shotId: string) => call<{ job: CtRenderJob }>(`studios/${studioId}/shots/${shotId}/render`, json("POST", {})).then((r) => r.job),
 };

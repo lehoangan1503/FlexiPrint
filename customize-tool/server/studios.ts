@@ -14,6 +14,10 @@
  *   PATCH  studios/:id/shots/:shot    { name?, camera?, seed? } → { shot }  (a changed camera/seed → status "new" again)
  *   DELETE studios/:id/shots/:shot
  *   PUT    base-products/:id/studios  { studio_ids: string[] } → { studios }   the base's studios, in this order
+ *   POST   studios/:id/shots/:shot/duplicate  { name? } → { shot }   same camera + prompt, the ready template reused
+ *   GET    studio-shots                → { shots }   every ready shot of every studio (+ studio name / config)
+ *   GET    products/:id/shots          → { base: shots[], pinned: shots[] }   the product page's shots (base → product)
+ *   PUT    products/:id/shots          { shot_ids } → same   the product's own pinned shots, in order
  */
 
 import { NextResponse } from "next/server";
@@ -238,6 +242,64 @@ export async function deleteShot(s: CtSession, studioId: string, shotId: string)
   if (error) return jsonError(error.message, 500);
   if (!data?.length) return jsonError("Không tìm thấy góc máy", 404);
   return new NextResponse(null, { status: 204 });
+}
+
+/**
+ * POST studios/:id/shots/:shot/duplicate (asked 2026-12-15: "clone thẳng góc máy rồi sửa lại tên"): a new shot with
+ * the same camera, seed and relight prompt; the camera being the same, the rendered template is reused (status kept).
+ */
+export async function duplicateShot(s: CtSession, studioId: string, shotId: string, raw: unknown): Promise<NextResponse> {
+  const { data: src } = await s.supabase.from(CT_TABLES.studioShots).select("*").eq("id", shotId).eq("studio_id", studioId).maybeSingle<CtStudioShot>();
+  if (!src) return jsonError("Không tìm thấy góc máy", 404);
+  const name = text(obj(raw).name, 160) || `${src.name.slice(0, 145)} (bản sao)`;
+  const ready = src.status === "ready";
+  const row = { studio_id: studioId, user_id: s.user.id, name, camera: src.camera, seed: src.seed, relight_prompt: src.relight_prompt ?? null, status: ready ? "ready" : "new", template: ready ? src.template : {} };
+  const { data, error } = await s.supabase.from(CT_TABLES.studioShots).insert(row).select("*").single<CtStudioShot>();
+  if (error) return jsonError(error.message, 500);
+  return NextResponse.json({ shot: data }, { status: 201 });
+}
+
+type ShotWithStudio = CtStudioShot & { studio: Pick<CtStudio, "id" | "name" | "kind" | "config"> | null };
+const SHOT_COLS = "*, studio:ct_studios(id,name,kind,config)";
+
+/** GET studio-shots — every ready shot, newest studio first (the product page's "Thêm góc khác…"). */
+export async function listReadyShots(s: CtSession): Promise<NextResponse> {
+  const { data, error } = await s.supabase.from(CT_TABLES.studioShots).select(SHOT_COLS).eq("status", "ready").order("created_at").returns<ShotWithStudio[]>();
+  if (error) return jsonError(error.message, 500);
+  return NextResponse.json({ shots: data ?? [] });
+}
+
+/** GET products/:id/shots — the base's shots (its studios', inherited) and the product's own pinned ones. */
+export async function productShots(s: CtSession, productId: string): Promise<NextResponse> {
+  const { data: p } = await s.supabase.from(CT_TABLES.products).select("id, base_product_id").eq("id", productId).maybeSingle<{ id: string; base_product_id: string | null }>();
+  if (!p) return jsonError("Không tìm thấy sản phẩm", 404);
+  let base: ShotWithStudio[] = [];
+  if (p.base_product_id) {
+    const { data: links } = await s.supabase.from(CT_TABLES.baseStudios).select("studio_id").eq("base_product_id", p.base_product_id).order("sort_order").returns<Array<{ studio_id: string }>>();
+    const ids = (links ?? []).map((l) => l.studio_id);
+    if (ids.length) {
+      const { data } = await s.supabase.from(CT_TABLES.studioShots).select(SHOT_COLS).in("studio_id", ids).order("created_at").returns<ShotWithStudio[]>();
+      base = (data ?? []).sort((a, b) => ids.indexOf(a.studio_id) - ids.indexOf(b.studio_id));
+    }
+  }
+  const { data: pins } = await s.supabase.from(CT_TABLES.productShots).select(`sort_order, shot:ct_studio_shots(${SHOT_COLS})`).eq("product_id", productId).order("sort_order").returns<Array<{ shot: ShotWithStudio | null }>>();
+  return NextResponse.json({ base_product_id: p.base_product_id, base, pinned: (pins ?? []).map((r) => r.shot).filter(Boolean) });
+}
+
+/** PUT products/:id/shots { shot_ids } — the product's whole pinned list, in order (empty = only the base's). */
+export async function setProductShots(s: CtSession, productId: string, raw: unknown): Promise<NextResponse> {
+  const ids = obj(raw).shot_ids;
+  if (!Array.isArray(ids) || !ids.every((x) => typeof x === "string" && UUID.test(x))) return jsonError("shot_ids cần danh sách id góc máy", 400);
+  const unique = [...new Set(ids as string[])].slice(0, 100);
+  const { data: p } = await s.supabase.from(CT_TABLES.products).select("id").eq("id", productId).maybeSingle();
+  if (!p) return jsonError("Không tìm thấy sản phẩm", 404);
+  const del = await s.supabase.from(CT_TABLES.productShots).delete().eq("product_id", productId);
+  if (del.error) return jsonError(del.error.message, 500);
+  if (unique.length) {
+    const ins = await s.supabase.from(CT_TABLES.productShots).insert(unique.map((shot_id, i) => ({ product_id: productId, shot_id, sort_order: i })));
+    if (ins.error) return jsonError(ins.error.message, 500);
+  }
+  return productShots(s, productId);
 }
 
 /** PUT base-products/:id/studios — the base's whole list, in order (empty = none). */

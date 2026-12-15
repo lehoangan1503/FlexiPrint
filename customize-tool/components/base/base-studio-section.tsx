@@ -9,7 +9,7 @@
  */
 
 import { useCallback, useEffect, useRef, useState } from "react";
-import { Camera, Check, ImagePlus, Loader2, Pencil, Plus, RefreshCw, RotateCcw, RotateCw, Trash2, X } from "lucide-react";
+import { Camera, Check, Copy, ImagePlus, Loader2, Pencil, Plus, RefreshCw, RotateCcw, RotateCw, Trash2, X } from "lucide-react";
 import type { CtRenderJob, CtStudio, CtStudioDetail, CtStudioShot } from "../../types/studio";
 import { studioApi } from "../../lib/studio-api";
 import { STUDIO_ASPECTS } from "../../lib/studio-camera";
@@ -339,6 +339,23 @@ function StudioPanel({ studioId, products, onMockup }: { studioId: string; produ
                     Cập nhật góc
                   </CtButton>
                 )}
+                <CtButton
+                  size="sm"
+                  variant="ghost"
+                  aria-label="Nhân bản góc"
+                  title="Nhân bản góc: cùng camera + prompt, giữ khung mẫu đã dựng — đổi tên rồi lưu prompt riêng"
+                  onClick={async () => {
+                    try {
+                      const copy = await studioApi.duplicateShot(studio.id, s.id);
+                      await reload();
+                      setRenaming(copy.id);
+                    } catch (e) {
+                      setError((e as Error).message);
+                    }
+                  }}
+                >
+                  <Copy className="h-3.5 w-3.5" />
+                </CtButton>
                 <CtButton
                   size="sm"
                   variant="ghost"

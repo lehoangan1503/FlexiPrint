@@ -76,6 +76,7 @@ export const CT_TABLES = {
   studios: "ct_studios",
   studioShots: "ct_studio_shots",
   baseStudios: "ct_base_studios",
+  productShots: "ct_product_shots",
   renderJobs: "ct_render_jobs",
 } as const;
 

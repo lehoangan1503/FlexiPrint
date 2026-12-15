@@ -5,7 +5,7 @@
  *
  *   list_studios · get_studio · create_studio · update_studio · delete_studio
  *   save_studio_shot · update_studio_shot · delete_studio_shot
- *   set_base_studios
+ *   set_base_studios · duplicate_studio_shot · list_ready_shots · get_product_shots · set_product_shots
  *
  *   render_studio_shot · list_render_jobs · get_render_job · wait_render_job · cancel_render_job   (queue, server/render-jobs.ts)
  *
@@ -260,6 +260,34 @@ export const CT_MCP_STUDIO_TOOLS: CtMcpTool[] = [
     inputSchema: { type: "object", properties: { ...OPT_TASK_ARG, job_id: { type: "string", description: "The job." } }, required: ["job_id"] },
     callers: ["agent", "user"],
     run: async (ctx, args) => json(await answer(await renderJobs.cancelRenderJob(await session(ctx, args), idOf(args, "job_id")))),
+  },
+  {
+    name: "duplicate_studio_shot",
+    description: "Copy a shot (same camera, seed and relight prompt) under a new name — e.g. to keep your own GPT prompt on it (update_studio_shot {relight_prompt}). A ready template is reused, no render; changing the copy's camera sets it back to new.",
+    inputSchema: { type: "object", properties: { ...OPT_TASK_ARG, ...STUDIO_ARG, shot_id: { type: "string", description: "The shot to copy." }, name: { type: "string", description: "Default \"<name> (bản sao)\"." } }, required: ["studio_id", "shot_id"] },
+    callers: ["agent", "user"],
+    run: async (ctx, args) => json(await answer(await studios.duplicateShot(await session(ctx, args), idOf(args, "studio_id"), idOf(args, "shot_id"), { name: args.name }))),
+  },
+  {
+    name: "list_ready_shots",
+    description: "Every ready shot of every studio (with its studio's name / config: place, size, fabric) — what a product can pin.",
+    inputSchema: { type: "object", properties: { ...OPT_TASK_ARG } },
+    callers: ["agent", "user"],
+    run: async (ctx, args) => json(await answer(await studios.listReadyShots(await session(ctx, args)))),
+  },
+  {
+    name: "get_product_shots",
+    description: "The Studio 3D shots a product's page offers: base (from its product base's studios, inherited) and pinned (the product's own, set_product_shots).",
+    inputSchema: { type: "object", properties: { ...OPT_TASK_ARG, product_id: { type: "string", description: "The product." } }, required: ["product_id"] },
+    callers: ["agent", "user"],
+    run: async (ctx, args) => json(await answer(await studios.productShots(await session(ctx, args), idOf(args, "product_id")))),
+  },
+  {
+    name: "set_product_shots",
+    description: "A product's own pinned Studio 3D shots, in order — the WHOLE list (empty = only the base's shots). Any ready shot of any studio (list_ready_shots); no need to link its studio to the base.",
+    inputSchema: { type: "object", properties: { ...OPT_TASK_ARG, product_id: { type: "string", description: "The product." }, shot_ids: { type: "array", items: { type: "string" }, description: "Shot ids." } }, required: ["product_id", "shot_ids"] },
+    callers: ["agent", "user"],
+    run: async (ctx, args) => json(await answer(await studios.setProductShots(await session(ctx, args), idOf(args, "product_id"), { shot_ids: args.shot_ids }))),
   },
   {
     name: "set_base_studios",

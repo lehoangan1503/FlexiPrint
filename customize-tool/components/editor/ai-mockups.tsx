@@ -28,7 +28,14 @@ import { splitScenes } from "../../lib/mockup-scenes";
 import { CT_MOCKUP_BLOCK_REFS_MAX } from "../../lib/mockup-prompt";
 import { MockupPics } from "../base/base-mockup-section";
 import { SortableMockups } from "../sortable-mockups";
-import { StudioTrials } from "./studio-trials";
+import { StudioTrials, type MockupWay } from "./studio-trials";
+
+/** The three ways to make a mockup (asked 2026-12-15), one tab each; every picture ends in «Ảnh sản phẩm». */
+const WAYS: Array<{ id: MockupWay; title: string; what: string; cost: string }> = [
+  { id: "ai", title: "Từ prompt (AI vẽ cả ảnh)", what: "AI dựng bối cảnh theo câu mô tả, đặt sản phẩm vào. Đẹp, đa dạng nhưng hình in có thể bị vẽ lại.", cost: "~1–2 phút/ảnh · 1 lượt AI/ảnh" },
+  { id: "3d", title: "Từ 3D (Blender, giữ design nguyên)", what: "Dán design lên phòng 3D dựng sẵn, góc máy chọn trước. Hình in đúng 100%, ánh sáng hơi giả.", cost: "~35 giây/góc · miễn phí" },
+  { id: "mix", title: "Trộn 3D + AI", what: "Dựng 3D rồi AI làm lại ánh sáng cho giống ảnh chụp, dán đè lại mặt in nên design vẫn giữ nguyên.", cost: "~75 giây/góc · 1 lượt ảnh GPT/góc" },
+];
 import { effectivePicks, orderMockups, pickedMockups, type CtMockupPicks } from "../../lib/deploy-media";
 import { normalizeProductConfig } from "../../lib/design";
 import { customizable, customizableText, isCustomizable, mockupVariants } from "../../lib/mockup-variants";
@@ -110,6 +117,7 @@ export function AiMockupsPanel(props: AiMockupsPanelProps) {
   const baseScenes = props.baseMockup?.scenes.trim() ?? "";
   const baseList = useMemo<CtMockupBlock[]>(() => (baseScenes ? splitScenes(baseScenes).scenes.map((prompt) => ({ prompt, refs: [] })) : []), [baseScenes]);
   // null = not edited yet: the blocks follow what they start from (the bases load after the panel).
+  const [way, setWay] = useState<MockupWay>("ai");
   const [typed, setTyped] = useState<CtMockupBlock[] | null>(null);
   // What the server keeps (the design's config is not reloaded after a mockup call).
   const [saved, setSaved] = useState<CtMockupBlock[]>(config.mockupBlocks);
@@ -476,6 +484,27 @@ export function AiMockupsPanel(props: AiMockupsPanelProps) {
   return (
     <div className="h-full overflow-y-auto">
       <div className={cx("mx-auto max-w-6xl space-y-5", props.compact ? "p-4" : "p-6")}>
+        <section className="rounded-xl border bg-card p-3" aria-label="Tạo mockup">
+          <h2 className="mb-2 text-sm font-semibold">Tạo mockup — chọn 1 trong 3 cách</h2>
+          <div role="tablist" className="grid gap-2 sm:grid-cols-3">
+            {WAYS.map((w) => (
+              <button
+                key={w.id}
+                type="button"
+                role="tab"
+                aria-selected={way === w.id}
+                onClick={() => setWay(w.id)}
+                className={cx("rounded-lg border p-2 text-left", way === w.id ? "border-sky-600 bg-sky-600/10 ring-1 ring-sky-600" : "hover:bg-accent")}
+              >
+                <div className="text-sm font-semibold">{w.title}</div>
+                <div className="mt-0.5 text-xs text-foreground/80">{w.what}</div>
+                <div className="mt-1 text-xs font-medium">{w.cost}</div>
+              </button>
+            ))}
+          </div>
+        </section>
+
+        {way === "ai" && (
         <section className={cx("grid gap-4 rounded-xl border bg-card p-4", props.compact ? "grid-cols-2" : "md:grid-cols-[220px_220px_1fr]")}>
           <div>
             <div className="mb-1 text-[11px] font-medium uppercase tracking-wide text-muted-foreground">Phôi trơn</div>
@@ -722,6 +751,13 @@ export function AiMockupsPanel(props: AiMockupsPanelProps) {
             </div>
           </div>
         </section>
+        )}
+
+        {way !== "ai" && (
+          <section className="rounded-xl border bg-card p-4">
+            <StudioTrials product={product} way={way} onAssets={props.onAssets} flash={props.flash} />
+          </section>
+        )}
 
         {picks.length > 0 && (
           <section>
@@ -778,7 +814,7 @@ export function AiMockupsPanel(props: AiMockupsPanelProps) {
           </section>
         )}
 
-        <StudioTrials product={product} onAssets={props.onAssets} flash={props.flash} />
+        {way === "ai" && <StudioTrials product={product} way="ai" onAssets={props.onAssets} flash={props.flash} />}
 
         <section>
           <div className="mb-2 flex items-center gap-2">

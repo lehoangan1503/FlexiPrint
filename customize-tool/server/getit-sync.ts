@@ -148,8 +148,11 @@ export async function syncAllAdsToGetit(db: Db): Promise<{ total: number; result
   const results: GetitSyncResult[] = [];
   for (const r of data ?? []) {
     try {
-      results.push(await syncProductToGetit(db, r.id));
+      const one = await syncProductToGetit(db, r.id);
+      if (one.action !== "unchanged") console.log("[getit]", one.name, one.action, one.why ?? "");
+      results.push(one);
     } catch (e) {
+      console.log("[getit]", r.id, "failed", e instanceof Error ? e.message : String(e));
       results.push({ product_id: r.id, name: "", action: "skipped", why: e instanceof Error ? e.message : String(e) });
     }
   }

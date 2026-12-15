@@ -68,6 +68,7 @@ const AGENT_TIMEOUT = Number(E.AGENT_TIMEOUT_MIN ?? 45) * 60_000;
 const AGENT_JOBS = E.STUDIO_AGENT_JOBS ?? join(dirname(AGENT), "jobs");
 // run.cmd busy with another job → back to the queue (no attempt spent) and no design_studio claims for a while.
 let agentBusyUntil = 0;
+const AGENT_TASK = E.STUDIO_AGENT_TASK ?? "studio-agent-run";
 
 const log = (...a) => console.log(new Date().toISOString(), ...a);
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -311,8 +312,14 @@ async function runDesign(job, dir, setStop) {
   let stdout = "";
   child.stdout.on("data", (b) => (stdout = (stdout + b).slice(-20000)));
   child.stderr.on("data", (b) => (stdout = (stdout + b).slice(-20000)));
-  setStop(() => spawn("taskkill", ["/pid", String(child.pid), "/t", "/f"], { windowsHide: true }));
-  const killer = setTimeout(() => spawn("taskkill", ["/pid", String(child.pid), "/t", "/f"], { windowsHide: true }), AGENT_TIMEOUT);
+  // run.cmd only starts the scheduled task «studio-agent-run» (the agent runs as user studioagent, not our child):
+  // stopping must end that task too, else the agent goes on building after a cancel.
+  const stopAgent = () => {
+    spawn("taskkill", ["/pid", String(child.pid), "/t", "/f"], { windowsHide: true });
+    spawn("schtasks", ["/end", "/tn", AGENT_TASK], { windowsHide: true });
+  };
+  setStop(stopAgent);
+  const killer = setTimeout(stopAgent, AGENT_TIMEOUT);
   // The page shows the log tail: sent with a beat every 30 s.
   const beat = setInterval(async () => {
     const t = (await tailOf(logFile)) || stdout.split(/\r?\n/).slice(-40).join("\n");
@@ -471,6 +478,8 @@ async function work(job) {
     clearInterval(beat);
     clearTimeout(killer);
     await rm(dir, { recursive: true, force: true }).catch(() => {});
+    // a cancelled agent may still hold files for a few seconds after its task ended: try again later
+    if (existsSync(dir)) setTimeout(() => rm(dir, { recursive: true, force: true }).catch(() => {}), 60_000);
   }
 }
 

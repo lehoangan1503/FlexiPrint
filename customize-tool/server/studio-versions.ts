@@ -130,8 +130,9 @@ export type UploadInput = { file?: Blob | null; url?: string; studio_id?: string
  */
 export async function uploadBlend(s: CtSession, inp: UploadInput): Promise<NextResponse> {
   if (!r2Configured()) return jsonError("R2 chưa cấu hình", 503);
-  const printObject = text(inp.print_object, 63) || "blanket";
-  const printMaterial = text(inp.print_material, 63) || "front";
+  // A next version keeps the studio's print face unless new names are given (an agent studio's is e.g. «mug», not «blanket»).
+  let printObject = text(inp.print_object, 63) || "blanket";
+  let printMaterial = text(inp.print_material, 63) || "front";
   if (!NAME_PART.test(printObject) || !NAME_PART.test(printMaterial)) return jsonError("Tên vật thể / vật liệu mặt in chỉ gồm chữ, số, khoảng trắng, . _ -", 400);
   let data: Buffer;
   if (inp.file instanceof Blob) {
@@ -151,6 +152,8 @@ export async function uploadBlend(s: CtSession, inp: UploadInput): Promise<NextR
     const { data: st } = await s.supabase.from(CT_TABLES.studios).select("*").eq("id", inp.studio_id).maybeSingle<CtStudio>();
     if (!st) return jsonError("Không tìm thấy studio", 404);
     if (await openWork(s.supabase, st.id)) return jsonError("Studio đang có việc dựng / nạp chưa xong — chờ xong rồi nạp", 409);
+    if (!text(inp.print_object, 63) && st.print_object) printObject = st.print_object;
+    if (!text(inp.print_material, 63) && st.print_material) printMaterial = st.print_material;
     const { data: up, error } = await s.supabase.from(CT_TABLES.studios).update({ print_object: printObject, print_material: printMaterial }).eq("id", st.id).select("*").single<CtStudio>();
     if (error) return jsonError(error.message, 500);
     studio = up;

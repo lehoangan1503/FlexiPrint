@@ -1209,8 +1209,8 @@ export function CustomizeEditor({ productId }: { productId: string }) {
     };
     return (
       <CtTooltipProvider>
-        <div className="flex h-screen flex-col bg-background text-foreground">
-          <header className="flex h-12 shrink-0 items-center gap-2 border-b px-3">
+        <div className="flex min-h-screen flex-col overflow-x-hidden bg-background text-foreground md:h-screen">
+          <header className="flex min-h-12 shrink-0 flex-wrap items-center gap-2 border-b px-3 py-2 md:h-12 md:flex-nowrap md:py-0">
             <CtTooltip label="Danh sách sản phẩm">
               <Link href={CT_CONFIG.homePath} className="shrink-0 rounded p-1.5 hover:bg-accent">
                 <ArrowLeft className="h-4 w-4" />
@@ -1257,8 +1257,8 @@ export function CustomizeEditor({ productId }: { productId: string }) {
             </div>
           </header>
           {main ? (
-            <div className="flex min-h-0 flex-1">
-              <div className="w-[46%] min-w-[440px] shrink-0 border-r">
+            <div className="flex min-h-0 flex-1 flex-col md:flex-row">
+              <div className="w-full min-w-0 shrink-0 border-b md:w-[46%] md:min-w-[440px] md:border-b-0 md:border-r">
                 <AiMockupsPanel
                   compact
                   product={product}
@@ -1281,7 +1281,7 @@ export function CustomizeEditor({ productId }: { productId: string }) {
                   flash={flash}
                 />
               </div>
-              <div className="flex min-w-0 flex-1 flex-col">
+              <div className="flex min-h-[640px] min-w-0 flex-1 flex-col md:min-h-0">
                 <div className="min-h-0 flex-1">
                 <StorefrontPreview compact product={product} assets={assets} regions={allRegions} items={allItems} config={config} priceTableId={base?.config.priceTableId ?? null} baseOptions={base?.config.options} />
                 </div>

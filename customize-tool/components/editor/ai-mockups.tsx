@@ -497,7 +497,7 @@ export function AiMockupsPanel(props: AiMockupsPanelProps) {
                 className={cx("rounded-lg border p-2 text-left", way === w.id ? "border-sky-600 bg-sky-600/10 ring-1 ring-sky-600" : "hover:bg-accent")}
               >
                 <div className="text-sm font-semibold">{w.title}</div>
-                <div className="mt-0.5 text-xs text-foreground/80">{w.what}</div>
+                <div className="mt-0.5 text-xs text-foreground">{w.what}</div>
                 <div className="mt-1 text-xs font-medium">{w.cost}</div>
               </button>
             ))}

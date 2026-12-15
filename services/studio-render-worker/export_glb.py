@@ -44,10 +44,13 @@ objs = []
 for o in sc.objects:
     if o.type not in {"MESH", "EMPTY", "CURVE"} or len(objs) >= 300:
         continue
+    # Centre of the world bounding box: room objects have their transforms applied, so their origin is (0,0,0).
+    pts = [o.matrix_world @ Vector(c) for c in o.bound_box]
+    centre = [(min(p[i] for p in pts) + max(p[i] for p in pts)) / 2 for i in range(3)]
     objs.append({
         "name": o.name,
         "type": o.type,
-        "location": [round(v, 3) for v in o.matrix_world.translation],
+        "location": [round(v, 3) for v in centre],
         "size": [round(v, 3) for v in o.dimensions],
         **({"parent": o.parent.name} if o.parent else {}),
     })

@@ -253,7 +253,7 @@ export const CT_MCP_STUDIO_TOOLS: CtMcpTool[] = [
   },
   {
     name: "adopt_studio_trial",
-    description: "Put a Studio 3D try's picture into its product's mockups (beside the AI mockups): pick blender (raw render) or relight (the GPT picture). Twice = no duplicate.",
+    description: "Put a Studio 3D try's picture into its product's mockups (beside the AI mockups): pick blender (raw render) or relight (the GPT picture). Can be called again any time: if that picture is still in the product's Mockups it answers already:true (no duplicate); if it was deleted there it is put in again.",
     inputSchema: { type: "object", properties: { ...OPT_TASK_ARG, job_id: { type: "string", description: "The apply job made with trial: true." }, pick: { type: "string", description: "blender | relight" } }, required: ["job_id", "pick"] },
     callers: ["agent", "user"],
     run: async (ctx, args) => json(await answer(await (await import("../studio-mockups")).adoptTrial(await session(ctx, args), idOf(args, "job_id"), { pick: args.pick }))),

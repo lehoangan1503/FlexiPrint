@@ -3,8 +3,8 @@
 /**
  * "Mockup Studio 3D" on the product page: the product's design on the ready shots of the studios linked to its base.
  * Laid out as numbered steps (asked 2026-12-15: "giao diện rối, khối chưa tách"): 1 Chọn cách (ai-mockups.tsx) ·
- * 2 Chọn góc (a grid; a tried shot gets a green ring + «Đã thử · n» and its newest trial as thumbnail, violet when one went to
- * Mockups; its trials sit right under the grid IN the same block, a click on the badge scrolls there — asked 2026-12-15) · 3 Prompt AI (mix only). Each step is its own card. Shots: tick many (click the whole card),
+ * 2 Chọn góc (a grid; a tried shot gets a green ring + «Đã thử · n» and its newest trial as thumbnail; nothing is stored about Mockups — «Đưa vào mockup» always works, the server checks the real Mockups, asked 2026-12-15
+ * — its trials sit right under the grid IN the same block, a click on the badge scrolls there — asked 2026-12-15) · 3 Prompt AI (mix only). Each step is its own card. Shots: tick many (click the whole card),
  * "Chọn tất cả/Bỏ chọn", one accent run button. Tries: prompt + «Gen AI» always shown, tick many → sticky bulk bar
  * (Gen AI N lượt · Đưa N ảnh vào mockup · Bỏ). Every picture opens in CtLightbox on the page — NEVER a new tab
  * (rule 2026-12-15). The mix prompt = shot prompt (or the system RELIGHT_PROMPT) + an optional scene note, which can
@@ -178,17 +178,16 @@ export function StudioTrials({ product, way, scenes = [], onAssets, flash }: { p
   const canGen = ticked.filter((j) => (j.result as Res).mockup && (j.result as Res).relight !== "running");
   const canAdopt = ticked.filter((j) => {
     const r = j.result as Res;
-    return (r.relight_url && !r.adopted_relight) || (!r.relight_url && r.mockup && !r.adopted_blender);
+    return !!(r.relight_url || r.mockup);
   });
 
   const card = (s: ShotWithStudio, own: boolean) => {
     const on = picked.includes(s.id);
     const mine = jobs.filter((j) => j.shot_id === s.id);
     const lastPic = [...mine].sort((a, b) => b.created_at.localeCompare(a.created_at)).map((j) => (j.result as Res).relight_url || (j.result as Res).mockup).find(Boolean);
-    const kept = mine.some((j) => (j.result as Res).adopted_blender || (j.result as Res).adopted_relight);
     const toggle = () => setPicked((p) => (on ? p.filter((x) => x !== s.id) : [...p, s.id]));
     return (
-      <div key={s.id} className={cx("relative overflow-hidden rounded-lg border-2 bg-background transition", on ? "border-sky-600 shadow-md dark:border-sky-400" : "border-transparent hover:ring-foreground/40", mine.length ? (kept ? "ring-2 ring-violet-500" : "ring-2 ring-emerald-500") : "ring-1 ring-border")}>
+      <div key={s.id} className={cx("relative overflow-hidden rounded-lg border-2 bg-background transition", on ? "border-sky-600 shadow-md dark:border-sky-400" : "border-transparent hover:ring-foreground/40", mine.length ? "ring-2 ring-emerald-500" : "ring-1 ring-border")}>
         <button type="button" aria-pressed={on} onClick={toggle} className="relative block w-full text-left" title={`${on ? "Bỏ chọn" : "Chọn"} «${s.name}»`}>
           {/* eslint-disable-next-line @next/next/no-img-element -- our R2 picture */}
           <img src={lastPic ?? s.template.image} alt={s.name} className="aspect-[4/5] w-full object-cover" />
@@ -201,9 +200,9 @@ export function StudioTrials({ product, way, scenes = [], onAssets, flash }: { p
             type="button"
             onClick={() => goTrials(s.id)}
             title="Tới ảnh thử của góc này"
-            className={cx("absolute bottom-9 left-1.5 max-w-[calc(100%-0.75rem)] truncate whitespace-nowrap rounded-full px-2 py-0.5 text-[11px] font-semibold text-white shadow", kept ? "bg-violet-700" : "bg-emerald-700")}
+            className={cx("absolute bottom-9 left-1.5 max-w-[calc(100%-0.75rem)] truncate whitespace-nowrap rounded-full px-2 py-0.5 text-[11px] font-semibold text-white shadow", "bg-emerald-700")}
           >
-            {kept ? "Có mockup" : "Đã thử"} · {mine.length}
+            Đã thử · {mine.length}
           </button>
         )}
         <button type="button" onClick={() => zoomShot(s)} aria-label={`Xem lớn «${s.name}»`} title="Xem lớn" className="absolute right-1.5 top-1.5 flex h-7 w-7 items-center justify-center rounded-md bg-black/55 text-white hover:bg-black/75">
@@ -388,14 +387,14 @@ export function StudioTrials({ product, way, scenes = [], onAssets, flash }: { p
               </CtButton>
               <CtButton
                 size="sm"
-                variant="confirm"
+                variant="outline"
                 disabled={!!bulk || !canAdopt.length}
                 onClick={() =>
                   void runBulk(
                     "adopt",
                     async (j) => {
                       const r = j.result as Res;
-                      const pick = r.relight_url && !r.adopted_relight ? "relight" : r.mockup && !r.adopted_blender && !r.relight_url ? "blender" : null;
+                      const pick = r.relight_url ? "relight" : r.mockup ? "blender" : null;
                       if (!pick) return;
                       const a = await studioApi.adopt(j.id, pick);
                       if (a.asset) onAssets([a.asset]);
@@ -405,7 +404,7 @@ export function StudioTrials({ product, way, scenes = [], onAssets, flash }: { p
                 }
                 title="Có ảnh AI thì đưa ảnh AI, chưa có thì đưa ảnh Blender"
               >
-                {bulk === "adopt" ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Check className="h-3.5 w-3.5" />} Đưa {canAdopt.length} ảnh vào mockup
+                {bulk === "adopt" ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Plus className="h-3.5 w-3.5" />} Đưa {canAdopt.length} ảnh vào mockup
               </CtButton>
               <CtButton size="sm" variant="soft-danger" className="ml-auto" disabled={!!bulk} onClick={() => void runBulk("x", (j) => studioApi.dismiss(j.id), "Đã bỏ các ảnh thử")}>
                 <X className="h-3.5 w-3.5" /> Bỏ {tick.length}
@@ -519,11 +518,11 @@ function Trial({ job, shot, ticked, onTick, onZoom, reload, onAssets, flash }: {
   const adopt = (pick: "blender" | "relight") =>
     act(pick, async () => {
       const a = await studioApi.adopt(job.id, pick);
-      if (a.asset) onAssets([a.asset]);
-      flash("Đã đưa vào Mockups");
+      if (a.asset && !a.already) onAssets([a.asset]);
+      flash(a.already ? "Ảnh này đang có trong Mockups rồi" : "Đã thêm vào Mockups");
     });
 
-  const pic = (label: string, url: string | null | undefined, state: string, pick: "blender" | "relight", adopted?: string) => (
+  const pic = (label: string, url: string | null | undefined, state: string, pick: "blender" | "relight") => (
     <figure className="min-w-0">
       <figcaption className="mb-1 text-xs font-medium">{label}</figcaption>
       <div className="flex aspect-[4/5] items-center justify-center overflow-hidden rounded-md border bg-muted text-xs text-foreground">
@@ -544,8 +543,8 @@ function Trial({ job, shot, ticked, onTick, onZoom, reload, onAssets, flash }: {
         )}
       </div>
       {url && state === "done" && (
-        <CtButton size="sm" variant={adopted ? "ghost" : "confirm"} className="mt-1.5 w-full" disabled={!!adopted || busy === pick} onClick={() => void adopt(pick)}>
-          {busy === pick ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Check className="h-3.5 w-3.5" />} {adopted ? "Đã ở Mockups" : "Đưa vào mockup"}
+        <CtButton size="sm" variant="outline" className="mt-1.5 w-full" disabled={busy === pick} onClick={() => void adopt(pick)}>
+          {busy === pick ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Plus className="h-3.5 w-3.5" />} Đưa vào mockup
         </CtButton>
       )}
     </figure>
@@ -562,8 +561,8 @@ function Trial({ job, shot, ticked, onTick, onZoom, reload, onAssets, flash }: {
         </CtButton>
       </div>
       <div className="grid grid-cols-2 gap-2">
-        {pic("Blender thô", r.mockup, failed ? "failed" : r.mockup ? "done" : "running", "blender", r.adopted_blender)}
-        {pic("AI làm lại ánh sáng", r.relight_url, failed ? "failed" : aiState, "relight", r.adopted_relight)}
+        {pic("Blender thô", r.mockup, failed ? "failed" : r.mockup ? "done" : "running", "blender")}
+        {pic("AI làm lại ánh sáng", r.relight_url, failed ? "failed" : aiState, "relight")}
       </div>
       <div className="mt-3 space-y-1.5 text-xs">
         <div className="text-muted-foreground">Prompt AI — {LEVEL[level] ?? LEVEL.system}</div>

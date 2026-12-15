@@ -243,16 +243,15 @@ export async function adoptTrial(s: CtSession, id: string, raw: unknown): Promis
   if (!t.product) return jsonError("Ảnh thử file rời không thuộc sản phẩm nào", 400);
   const b = raw && typeof raw === "object" ? (raw as Record<string, unknown>) : {};
   const pick = b.pick === "relight" ? "relight" : "blender";
-  const r = t.job.result as { mockup?: string; relight_url?: string; adopted_blender?: string; adopted_relight?: string };
+  const r = t.job.result as { mockup?: string; relight_url?: string };
   const src = pick === "relight" ? r.relight_url : r.mockup;
   if (!src) return jsonError(pick === "relight" ? "Chưa có ảnh AI" : "Chưa có ảnh Blender", 409);
-  const done = pick === "relight" ? r.adopted_relight : r.adopted_blender;
-  if (done) return NextResponse.json({ asset_id: done, already: true });
+  // No stored "adopted" flag: look at the product's real Mockups now — deleted there = can be put in again.
+  const { data: have } = await s.supabase.from(CT_TABLES.assets).select("*").eq("product_id", t.product.id).eq("role", "mockup").eq("meta->>trial_src", src).limit(1);
+  if (have?.[0]) return NextResponse.json({ asset: have[0], asset_id: have[0].id, already: true });
   const shotName = (t.job.input as { shot_name?: string }).shot_name ?? "góc";
   const name = `Studio 3D · ${shotName}${pick === "relight" ? " · ánh sáng GPT" : ""}`;
-  const a = await insertAssetAs(s.supabase, s.user.id, { productId: t.product.id, role: "mockup", parentId: null, generationId: null, name, data: await fetchImage(src), meta: {} });
-  const db = ctServiceClient();
-  if (db) await patchResult(db, id, { [`adopted_${pick}`]: a.id });
+  const a = await insertAssetAs(s.supabase, s.user.id, { productId: t.product.id, role: "mockup", parentId: null, generationId: null, name, data: await fetchImage(src), meta: { trial_src: src, trial_job: id } });
   return NextResponse.json({ asset: a }, { status: 201 });
 }
 

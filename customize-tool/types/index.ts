@@ -591,6 +591,9 @@ export interface CtCharFileFx {
 export interface CtAssetMeta {
   /** A product's canvas made from a khuôn in (server/print-products.ts): a transparent sheet. */
   printSheet?: boolean;
+  /** A Studio 3D trial picture put into Mockups (server/studio-mockups.ts adoptTrial): the trial url it came from + its job — used to find it again (no duplicate while it still exists). */
+  trial_src?: string;
+  trial_job?: string;
   /** A library artwork (saved from a product): what it was made of, to open / reuse it. */
   artwork?: CtArtworkMeta;
   /** For composites: which variant/text was chosen per region. */

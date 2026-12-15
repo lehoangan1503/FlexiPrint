@@ -14,7 +14,7 @@ import type { CtRenderJob, CtStudio, CtStudioDetail, CtStudioShot } from "../../
 import { studioApi } from "../../lib/studio-api";
 import { STUDIO_ASPECTS } from "../../lib/studio-camera";
 import type { StudioViewer } from "../../lib/studio-viewer";
-import { CtButton, CtInput, CtSelect } from "../ui";
+import { CtButton, CtInput, CtLightbox, CtSelect } from "../ui";
 import { StudioVideoPanel } from "./studio-video-panel";
 import { ctConfirm } from "../dialogs";
 
@@ -148,6 +148,8 @@ function StudioPanel({ studioId, products, onMockup }: { studioId: string; produ
   // The shot last brought into the viewer (its name was clicked): "Cập nhật góc" writes the view back to it.
   const [current, setCurrent] = useState<string | null>(null);
   const [loaded, setLoaded] = useState(false);
+  // Pictures open on the page, never in a new tab (rule 2026-12-15).
+  const [zoom, setZoom] = useState<number | null>(null);
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const boxRef = useRef<HTMLDivElement>(null);
   const viewerRef = useRef<StudioViewer | null>(null);
@@ -280,6 +282,7 @@ function StudioPanel({ studioId, products, onMockup }: { studioId: string; produ
 
       {glb && shots.length > 0 && <StudioVideoPanel studioId={studio.id} shots={shots} products={products} viewer={() => viewerRef.current} />}
 
+      <CtLightbox images={shots.filter((x) => x.template.image).map((x) => ({ url: x.template.image!, name: x.name }))} index={zoom} onIndex={setZoom} />
       <div className="space-y-1.5">
         <div className="text-xs font-semibold">Góc máy đã lưu ({shots.length})</div>
         {shots.length === 0 && <p className="text-xs text-muted-foreground">Chưa có góc nào.</p>}
@@ -287,8 +290,10 @@ function StudioPanel({ studioId, products, onMockup }: { studioId: string; produ
           {shots.map((s) => (
             <div key={s.id} className="overflow-hidden rounded-md border text-xs">
               {s.template.image ? (
-                // eslint-disable-next-line @next/next/no-img-element -- our R2 picture
-                <img src={s.template.image} alt={s.name} className="aspect-[4/5] w-full bg-neutral-100 object-contain" />
+                <button type="button" className="block w-full cursor-zoom-in" title="Xem lớn" onClick={() => setZoom(shots.filter((x) => x.template.image).findIndex((x) => x.id === s.id))}>
+                  {/* eslint-disable-next-line @next/next/no-img-element -- our R2 picture */}
+                  <img src={s.template.image} alt={s.name} className="aspect-[4/5] w-full bg-neutral-100 object-contain" />
+                </button>
               ) : (
                 <div className="flex aspect-[4/5] w-full items-center justify-center bg-muted text-foreground">{STATUS[s.status]}</div>
               )}
@@ -390,6 +395,7 @@ function ShotMockup({ studioId, shot, products, onDone }: { studioId: string; sh
   const [fileName, setFileName] = useState("");
   const [relight, setRelight] = useState(false);
   const [job, setJob] = useState<CtRenderJob | null>(null);
+  const [zoom, setZoom] = useState<number | null>(null);
   const [error, setError] = useState<string | null>(null);
   const r = (job?.result ?? {}) as { mockup?: string; relight?: string | null; relight_url?: string };
   const finished = !!job && (job.status === "failed" || job.status === "cancelled" || (job.status === "done" && (!!r.mockup || !!r.relight) && r.relight !== "running"));
@@ -454,12 +460,13 @@ function ShotMockup({ studioId, shot, products, onDone }: { studioId: string; sh
       {step && <p className="text-muted-foreground">{step}</p>}
       {(r.mockup || r.relight_url) && (
         <div className="grid grid-cols-2 gap-1">
-          {[r.mockup, r.relight_url].filter(Boolean).map((u) => (
-            <a key={u} href={u} target="_blank" rel="noreferrer" title="Mở ảnh cỡ thật">
+          {[r.mockup, r.relight_url].filter((u): u is string => !!u).map((u, i) => (
+            <button key={u} type="button" onClick={() => setZoom(i)} title="Xem lớn" className="cursor-zoom-in">
               {/* eslint-disable-next-line @next/next/no-img-element -- our R2 picture */}
               <img src={u} alt="Mockup studio 3D" className="aspect-[4/5] w-full rounded object-cover" />
-            </a>
+            </button>
           ))}
+          <CtLightbox images={[r.mockup, r.relight_url].filter((u): u is string => !!u).map((url, i) => ({ url, name: i ? "AI làm lại ánh sáng" : "Blender thô" }))} index={zoom} onIndex={setZoom} />
         </div>
       )}
       {job?.status === "failed" && <p className="text-red-600 dark:text-red-400">{job.error}</p>}

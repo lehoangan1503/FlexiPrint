@@ -7,3 +7,7 @@ This version has breaking changes — APIs, conventions, and file structure may 
 This block is written and re-added by `next dev` — verify at `node_modules/next/dist/server/lib/generate-agent-files.js`. Removing it from a diff only re-creates the uncommitted change; committing it with your work keeps the tree clean.
 
 <!-- END:nextjs-agent-rules -->
+
+## Pictures (rule 2026-12-15)
+
+A click on any picture opens it ON THE PAGE (`CtLightbox` / `ZoomThumbs` / `useZoom` in `customize-tool/components`): bigger, ‹ › through its group, Esc / backdrop closes, "Ảnh gốc" / "Tải" inside the viewer. Never wrap a picture in `<a target="_blank">` or `window.open`.

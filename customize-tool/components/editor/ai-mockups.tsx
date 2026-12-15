@@ -28,7 +28,7 @@ import { splitScenes } from "../../lib/mockup-scenes";
 import { CT_MOCKUP_BLOCK_REFS_MAX } from "../../lib/mockup-prompt";
 import { MockupPics } from "../base/base-mockup-section";
 import { SortableMockups } from "../sortable-mockups";
-import { StudioTrials, type MockupWay } from "./studio-trials";
+import { Step, StudioTrials, type MockupWay } from "./studio-trials";
 
 /** The three ways to make a mockup (asked 2026-12-15), one tab each; every picture ends in «Ảnh sản phẩm». */
 const WAYS: Array<{ id: MockupWay; title: string; what: string; cost: string }> = [
@@ -151,6 +151,8 @@ export function AiMockupsPanel(props: AiMockupsPanelProps) {
     }
   };
   const [frontZoom, setFrontZoom] = useState<number | null>(null);
+  // Any other picture of this panel, opened on the page (rule 2026-12-15: never a new tab).
+  const [zoom, setZoom] = useState<{ images: Array<{ url: string; name?: string }>; i: number } | null>(null);
   const [savingBlocks, setSavingBlocks] = useState(false);
   // Blocks start folded (asked 2026-11-24: keep the box short); a click on the header opens one.
   const [openBlocks, setOpenBlocks] = useState<Set<number>>(() => new Set());
@@ -484,9 +486,8 @@ export function AiMockupsPanel(props: AiMockupsPanelProps) {
   return (
     <div className="h-full overflow-y-auto">
       <div className={cx("mx-auto max-w-6xl space-y-5", props.compact ? "p-4" : "p-6")}>
-        <section className="rounded-xl border bg-card p-3" aria-label="Tạo mockup">
-          <h2 className="mb-2 text-sm font-semibold">Tạo mockup — chọn 1 trong 3 cách</h2>
-          <div role="tablist" className="grid gap-2 sm:grid-cols-3">
+        <Step n={1} title="Tạo mockup — chọn 1 trong 3 cách">
+          <div role="tablist" aria-label="Tạo mockup" className="grid gap-2 sm:grid-cols-3">
             {WAYS.map((w) => (
               <button
                 key={w.id}
@@ -494,7 +495,7 @@ export function AiMockupsPanel(props: AiMockupsPanelProps) {
                 role="tab"
                 aria-selected={way === w.id}
                 onClick={() => setWay(w.id)}
-                className={cx("rounded-lg border p-2 text-left", way === w.id ? "border-sky-600 bg-sky-600/10 ring-1 ring-sky-600" : "hover:bg-accent")}
+                className={cx("rounded-lg border-2 bg-background p-3 text-left transition", way === w.id ? "border-sky-600 bg-sky-50 shadow-md dark:border-sky-400 dark:bg-sky-950" : "border-border hover:border-foreground/40")}
               >
                 <div className="text-sm font-semibold">{w.title}</div>
                 <div className="mt-0.5 text-xs text-foreground">{w.what}</div>
@@ -502,7 +503,7 @@ export function AiMockupsPanel(props: AiMockupsPanelProps) {
               </button>
             ))}
           </div>
-        </section>
+        </Step>
 
         {way === "ai" && (
         <section className={cx("grid gap-4 rounded-xl border bg-card p-4", props.compact ? "grid-cols-2" : "md:grid-cols-[220px_220px_1fr]")}>
@@ -510,8 +511,10 @@ export function AiMockupsPanel(props: AiMockupsPanelProps) {
             <div className="mb-1 text-[11px] font-medium uppercase tracking-wide text-muted-foreground">Phôi trơn</div>
             <div className="flex aspect-square items-center justify-center overflow-hidden rounded-lg border" style={CHECKER_STYLE}>
               {config.scene.url ? (
-                // eslint-disable-next-line @next/next/no-img-element -- our R2 picture
-                <img src={config.scene.url} alt="Phôi trơn" className="h-full w-full object-contain" />
+                <button type="button" className="h-full w-full cursor-zoom-in" title="Xem lớn" onClick={() => setZoom({ images: [{ url: config.scene.url ?? "", name: "Phôi trơn" }], i: 0 })}>
+                  {/* eslint-disable-next-line @next/next/no-img-element -- our R2 picture */}
+                  <img src={config.scene.url} alt="Phôi trơn" className="h-full w-full object-contain" />
+                </button>
               ) : (
                 <span className="p-3 text-center text-[11px] text-muted-foreground">Chưa có phôi — mockup sẽ đặt artwork trên nền trắng</span>
               )}
@@ -754,9 +757,7 @@ export function AiMockupsPanel(props: AiMockupsPanelProps) {
         )}
 
         {way !== "ai" && (
-          <section className="rounded-xl border bg-card p-4">
-            <StudioTrials product={product} way={way} onAssets={props.onAssets} flash={props.flash} />
-          </section>
+          <StudioTrials product={product} way={way} scenes={ready.map((b) => b.prompt)} onAssets={props.onAssets} flash={props.flash} />
         )}
 
         {picks.length > 0 && (
@@ -765,10 +766,10 @@ export function AiMockupsPanel(props: AiMockupsPanelProps) {
             <div className={cx("grid gap-3", props.compact ? "grid-cols-3" : "grid-cols-3 sm:grid-cols-4 lg:grid-cols-6")}>
               {picks.map((p, i) => (
                 <figure key={p.url} className="overflow-hidden rounded-lg border bg-card">
-                  <div className="flex aspect-square items-center justify-center" style={CHECKER_STYLE}>
+                  <button type="button" className="flex aspect-square w-full cursor-zoom-in items-center justify-center" style={CHECKER_STYLE} title="Xem lớn" onClick={() => setZoom({ images: picks.map((x, k) => ({ url: x.url, name: x.label || `Bản ${k + 1}` })), i })}>
                     {/* eslint-disable-next-line @next/next/no-img-element -- a local blob */}
                     <img src={p.url} alt={p.label || `Bản ${i + 1}`} className="h-full w-full object-contain" />
-                  </div>
+                  </button>
                   <figcaption className="border-t p-1.5 text-[11px] leading-snug">
                     <div className="truncate font-medium" title={p.label}>{p.label || `Bản ${i + 1}`}</div>
                     <div className="truncate text-muted-foreground" title={p.scene}>{p.scene}</div>
@@ -858,6 +859,7 @@ export function AiMockupsPanel(props: AiMockupsPanelProps) {
             />
           )}
         </section>
+        <CtLightbox images={zoom?.images ?? []} index={zoom ? zoom.i : null} onIndex={(i) => setZoom((z) => (z && i !== null ? { ...z, i } : null))} />
       </div>
     </div>
   );

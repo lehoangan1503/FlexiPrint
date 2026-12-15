@@ -1,37 +1,58 @@
 "use client";
 
 /**
- * "Mockup Studio 3D" on the product page (asked 2026-12-15: "từ trang sản phẩm phải có nút để thử, chọn, vì sau đó còn
- * đưa vào mockup"): the product's design on the ready shots of the studios linked to its base. Tick shots → one button →
- * per shot a try: the raw Blender picture (free, ~35 s) beside the GPT relit one (~75 s, 1 image quota call). Each
- * picture: "Đưa vào mockup" (a real mockup beside the AI ones) — tries stay out of Mockups until then; "Bỏ" hides the try.
- * The relight prompt is editable per try ("Gen lại"), and "Lưu làm prompt của góc này" saves it on the shot (every
- * product uses it). Server: server/studio-mockups.ts (trial, relightAgain, adoptTrial, dismissTrial); MCP studio_mockup
- * {trial: true}, studio_relight_again, adopt_studio_trial.
+ * "Mockup Studio 3D" on the product page: the product's design on the ready shots of the studios linked to its base.
+ * Laid out as numbered steps (asked 2026-12-15: "giao diện rối, khối chưa tách"): 1 Chọn cách (ai-mockups.tsx) ·
+ * 2 Chọn góc · 3 Prompt AI (mix only) · 4 Kết quả. Each step is its own card. Shots: tick many (click the whole card),
+ * "Chọn tất cả/Bỏ chọn", one accent run button. Tries: prompt + «Gen AI» always shown, tick many → sticky bulk bar
+ * (Gen AI N lượt · Đưa N ảnh vào mockup · Bỏ). Every picture opens in CtLightbox on the page — NEVER a new tab
+ * (rule 2026-12-15). The mix prompt = shot prompt (or the system RELIGHT_PROMPT) + an optional scene note, which can
+ * be filled from the product's AI mockup prompts (the "Từ prompt" tab). Server: server/studio-mockups.ts; MCP
+ * studio_mockup {trial, prompt}, studio_relight_again, adopt_studio_trial.
  */
 
-import { useCallback, useEffect, useMemo, useState } from "react";
-import { Check, Copy, ImagePlus, Loader2, Plus, RotateCcw, Save, X } from "lucide-react";
+import { useCallback, useEffect, useMemo, useState, type ReactNode } from "react";
+import { Check, Copy, ImagePlus, Loader2, Maximize2, Plus, RotateCcw, Save, Sparkles, X } from "lucide-react";
 import type { CtAsset, CtProduct } from "../../types";
 import type { CtRenderJob } from "../../types/studio";
 import { studioApi, type ProductShots, type ShotWithStudio } from "../../lib/studio-api";
 import { RELIGHT_PROMPT } from "../../lib/studio-prompts";
-import { CtButton, CtTextarea, cx } from "../ui";
+import { CtButton, CtLightbox, CtTextarea, cx } from "../ui";
 
 type Shot = ShotWithStudio;
 type Res = { mockup?: string; relight?: string | null; relight_url?: string | null; adopted_blender?: string; adopted_relight?: string; dismissed?: boolean };
 type Inp = { trial?: boolean; relight?: boolean; prompt?: string; prompt_level?: string; shot_name?: string };
 
-const LEVEL: Record<string, string> = { system: "prompt mặc định của hệ thống", shot: "prompt riêng của góc này", temp: "prompt sửa riêng cho lần thử này" };
+const LEVEL: Record<string, string> = { system: "prompt mặc định của hệ thống", shot: "prompt riêng của góc", temp: "prompt sửa riêng cho lần thử này" };
 
 export type MockupWay = "ai" | "3d" | "mix";
 
+/** One numbered step: its own card, clearly apart from the page and from the next step. */
+export function Step({ n, title, hint, children, className }: { n: number; title: string; hint?: ReactNode; children: ReactNode; className?: string }) {
+  return (
+    <section className={cx("rounded-xl border border-border bg-card p-4 shadow-sm", className)} aria-label={title}>
+      <header className="mb-3 flex flex-wrap items-center gap-2">
+        <span className="flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-sky-600 text-xs font-bold text-white dark:bg-sky-500 dark:text-sky-950">{n}</span>
+        <h3 className="text-sm font-semibold">{title}</h3>
+        {hint && <span className="text-xs text-muted-foreground">{hint}</span>}
+      </header>
+      {children}
+    </section>
+  );
+}
+
+/** Sticky action bar at the bottom of a step. */
+function Bar({ children }: { children: ReactNode }) {
+  return <div className="sticky bottom-2 z-10 mt-3 flex flex-wrap items-center gap-2 rounded-lg border border-sky-600/40 bg-background/95 px-3 py-2 text-xs shadow-md backdrop-blur">{children}</div>;
+}
+
+const withScene = (prompt: string, scene: string) => (scene.trim() ? `${prompt.trim()}\n\nScene context (keep the printed design exactly as it is): ${scene.trim()}` : prompt);
+
 /**
- * The 3D side of the mockup block (ai-mockups.tsx "Tạo mockup" tabs, asked 2026-12-15): way "3d" = Blender only,
- * "mix" = Blender + GPT relight; way "ai" shows only the tries list. Shots: the base's (inherited) + the product's own
- * pinned ones (ct_product_shots, migration 049) + "Thêm góc khác…" = any ready shot of any studio.
+ * Steps 2–4 of the mockup block. way "3d" = Blender only, "mix" = Blender + GPT relight, "ai" = only the tries list.
+ * `scenes` = the product's AI mockup prompts (tab «Từ prompt») — offered as scene notes for the relight prompt.
  */
-export function StudioTrials({ product, way, onAssets, flash }: { product: CtProduct; way: MockupWay; onAssets: (a: CtAsset[]) => void; flash: (m: string) => void }) {
+export function StudioTrials({ product, way, scenes = [], onAssets, flash }: { product: CtProduct; way: MockupWay; scenes?: string[]; onAssets: (a: CtAsset[]) => void; flash: (m: string) => void }) {
   const [sets, setSets] = useState<ProductShots | null>(null);
   const [picked, setPicked] = useState<string[]>([]);
   const [jobs, setJobs] = useState<CtRenderJob[]>([]);
@@ -39,6 +60,12 @@ export function StudioTrials({ product, way, onAssets, flash }: { product: CtPro
   const [error, setError] = useState<string | null>(null);
   const [adding, setAdding] = useState(false);
   const [renaming, setRenaming] = useState<string | null>(null);
+  /** null = not edited: each shot runs its own saved prompt (or the system one). */
+  const [prompt, setPrompt] = useState<string | null>(null);
+  const [scene, setScene] = useState("");
+  const [tick, setTick] = useState<string[]>([]);
+  const [bulk, setBulk] = useState("");
+  const [zoom, setZoom] = useState<{ images: Array<{ url: string; name: string }>; i: number } | null>(null);
   const withAi = way === "mix";
 
   const loadShots = useCallback(async () => {
@@ -69,9 +96,10 @@ export function StudioTrials({ product, way, onAssets, flash }: { product: CtPro
 
   const pinnedIds = useMemo(() => (sets?.pinned ?? []).map((s) => s.id), [sets]);
   const baseReady = useMemo(() => (sets?.base ?? []).filter((s) => s.status === "ready" && !pinnedIds.includes(s.id)), [sets, pinnedIds]);
-  const pinned = sets?.pinned ?? [];
+  const pinned = useMemo(() => sets?.pinned ?? [], [sets]);
+  const all = useMemo(() => [...baseReady, ...pinned.filter((s) => s.status === "ready")], [baseReady, pinned]);
   const byId = useMemo(() => new Map([...(sets?.base ?? []), ...pinned].map((s) => [s.id, s])), [sets, pinned]);
-  const calls = withAi ? picked.length : 0;
+  const ownPrompt = picked.filter((id) => byId.get(id)?.relight_prompt).length;
 
   const pin = async (ids: string[]) => {
     try {
@@ -90,16 +118,21 @@ export function StudioTrials({ product, way, onAssets, flash }: { product: CtPro
     }
   };
 
+  /** The prompt a shot runs with in "mix": the edited one, else its own, else the system one — plus the scene note. */
+  const promptFor = (s: ShotWithStudio) => withScene(prompt ?? s.relight_prompt ?? RELIGHT_PROMPT, scene);
   const start = async () => {
     setStarting(true);
     setError(null);
     try {
       for (const id of picked) {
         const s = byId.get(id);
-        if (s) await studioApi.mockup(s.studio_id, s.id, { product_id: product.id, relight: withAi, trial: true });
+        if (!s) continue;
+        const custom = withAi && (prompt !== null || scene.trim()) ? promptFor(s) : undefined;
+        await studioApi.mockup(s.studio_id, s.id, { product_id: product.id, relight: withAi, trial: true, ...(custom ? { prompt: custom } : {}) });
       }
       setPicked([]);
       await loadJobs();
+      flash(`Đã gửi ${picked.length} góc — kết quả hiện ở bước «Kết quả»`);
     } catch (e) {
       setError((e as Error).message);
     } finally {
@@ -107,16 +140,56 @@ export function StudioTrials({ product, way, onAssets, flash }: { product: CtPro
     }
   };
 
+  const pictures = useMemo(() => {
+    const out: Array<{ url: string; name: string }> = [];
+    for (const j of jobs) {
+      const r = j.result as Res;
+      const n = (j.input as Inp).shot_name ?? "Góc";
+      if (r.mockup) out.push({ url: r.mockup, name: `${n} · Blender thô` });
+      if (r.relight_url) out.push({ url: r.relight_url, name: `${n} · AI làm lại ánh sáng` });
+    }
+    return out;
+  }, [jobs]);
+  const zoomTrial = (url: string) => setZoom({ images: pictures, i: Math.max(0, pictures.findIndex((p) => p.url === url)) });
+  const zoomShot = (s: ShotWithStudio) => {
+    const imgs = all.filter((x) => x.template.image).map((x) => ({ url: x.template.image!, name: `${x.studio?.name ?? ""} · ${x.name}` }));
+    setZoom({ images: imgs, i: Math.max(0, imgs.findIndex((p) => p.url === s.template.image)) });
+  };
+
+  const ticked = jobs.filter((j) => tick.includes(j.id));
+  const runBulk = async (key: string, fn: (j: CtRenderJob) => Promise<unknown>, done: string) => {
+    setBulk(key);
+    try {
+      for (const j of ticked) await fn(j);
+      flash(done);
+      setTick([]);
+      await loadJobs();
+    } catch (e) {
+      flash((e as Error).message);
+    } finally {
+      setBulk("");
+    }
+  };
+  const canGen = ticked.filter((j) => (j.result as Res).mockup && (j.result as Res).relight !== "running");
+  const canAdopt = ticked.filter((j) => {
+    const r = j.result as Res;
+    return (r.relight_url && !r.adopted_relight) || (!r.relight_url && r.mockup && !r.adopted_blender);
+  });
+
   const card = (s: ShotWithStudio, own: boolean) => {
     const on = picked.includes(s.id);
+    const toggle = () => setPicked((p) => (on ? p.filter((x) => x !== s.id) : [...p, s.id]));
     return (
-      <div key={s.id} className={cx("overflow-hidden rounded-md border", on ? "border-sky-600 ring-2 ring-sky-600" : "")}>
-        <button type="button" aria-pressed={on} onClick={() => setPicked((p) => (on ? p.filter((x) => x !== s.id) : [...p, s.id]))} className="relative block w-full text-left" title={`${s.studio?.name ?? ""} · ${s.name}`}>
+      <div key={s.id} className={cx("relative overflow-hidden rounded-lg border-2 bg-background transition", on ? "border-sky-600 shadow-md dark:border-sky-400" : "border-transparent ring-1 ring-border hover:ring-foreground/40")}>
+        <button type="button" aria-pressed={on} onClick={toggle} className="relative block w-full text-left" title={`${on ? "Bỏ chọn" : "Chọn"} «${s.name}»`}>
           {/* eslint-disable-next-line @next/next/no-img-element -- our R2 picture */}
           <img src={s.template.image} alt={s.name} className="aspect-[4/5] w-full object-cover" />
-          <span className={cx("absolute right-1 top-1 flex h-6 w-6 items-center justify-center rounded border", on ? "border-sky-600 bg-sky-600 text-white" : "border-neutral-500 bg-white text-transparent")}>
+          <span className={cx("absolute left-1.5 top-1.5 flex h-6 w-6 items-center justify-center rounded-full border-2 shadow", on ? "border-sky-600 bg-sky-600 text-white" : "border-white bg-black/30 text-transparent")}>
             <Check className="h-4 w-4" />
           </span>
+        </button>
+        <button type="button" onClick={() => zoomShot(s)} aria-label={`Xem lớn «${s.name}»`} title="Xem lớn" className="absolute right-1.5 top-1.5 flex h-7 w-7 items-center justify-center rounded-md bg-black/55 text-white hover:bg-black/75">
+          <Maximize2 className="h-3.5 w-3.5" />
         </button>
         {renaming === s.id ? (
           <RenameBox
@@ -129,15 +202,16 @@ export function StudioTrials({ product, way, onAssets, flash }: { product: CtPro
             }}
           />
         ) : (
-          <div className="flex items-center gap-0.5 px-1 py-0.5 text-xs">
-            <span className="min-w-0 flex-1 truncate" title={s.name}>
+          <div className="flex items-center gap-0.5 px-1.5 py-1 text-xs">
+            <button type="button" onClick={toggle} className="min-w-0 flex-1 truncate text-left font-medium" title={s.name}>
               {s.name}
-            </span>
-            <button type="button" aria-label="Nhân bản góc" title="Nhân bản góc (giữ khung mẫu, đổi tên rồi lưu prompt riêng)" className="inline-flex h-6 w-6 shrink-0 items-center justify-center rounded hover:bg-muted" onClick={() => void duplicate(s)}>
+              {s.relight_prompt && <span className="ml-1 rounded bg-amber-100 px-1 text-[10px] text-amber-900 dark:bg-amber-900 dark:text-amber-100">prompt riêng</span>}
+            </button>
+            <button type="button" aria-label="Nhân bản góc" title="Nhân bản góc (giữ khung mẫu, đổi tên rồi lưu prompt riêng)" className="inline-flex h-7 w-7 shrink-0 items-center justify-center rounded hover:bg-muted" onClick={() => void duplicate(s)}>
               <Copy className="h-3.5 w-3.5" />
             </button>
             {own && (
-              <button type="button" aria-label="Bỏ ghim góc" title="Bỏ ghim khỏi sản phẩm này" className="inline-flex h-6 w-6 shrink-0 items-center justify-center rounded hover:bg-muted" onClick={() => void pin(pinnedIds.filter((x) => x !== s.id))}>
+              <button type="button" aria-label="Bỏ ghim góc" title="Bỏ ghim khỏi sản phẩm này" className="inline-flex h-7 w-7 shrink-0 items-center justify-center rounded text-red-700 hover:bg-red-50 dark:text-red-300 dark:hover:bg-red-950" onClick={() => void pin(pinnedIds.filter((x) => x !== s.id))}>
                 <X className="h-3.5 w-3.5" />
               </button>
             )}
@@ -147,20 +221,32 @@ export function StudioTrials({ product, way, onAssets, flash }: { product: CtPro
     );
   };
 
+  const shownPrompt = prompt ?? RELIGHT_PROMPT;
+  const source = prompt !== null ? "sửa tạm cho lần chạy này" : ownPrompt ? `hệ thống · ${ownPrompt} góc đã chọn dùng prompt riêng của góc` : "prompt mặc định của hệ thống";
+  const runLabel = `${withAi ? "Dựng 3D + AI" : "Dựng 3D"}${picked.length ? ` ${picked.length} góc` : ""}`;
+
   return (
-    <div className="space-y-3" data-studio-trials>
+    <div className="space-y-4" data-studio-trials>
       {way !== "ai" && (
-        <div className="space-y-3">
+        <Step n={2} title="Chọn góc máy" hint="bấm cả thẻ để chọn; nút ⤢ để xem lớn">
           {sets === null ? (
             <p className="flex items-center gap-1.5 text-xs text-muted-foreground">
               <Loader2 className="h-3.5 w-3.5 animate-spin" /> Đang tải các góc máy…
             </p>
           ) : (
-            <>
+            <div className="space-y-4">
+              <div className="flex flex-wrap items-center gap-2 text-xs">
+                <CtButton size="sm" variant="outline" disabled={!all.length} onClick={() => setPicked(all.map((s) => s.id))}>
+                  <Check className="h-3.5 w-3.5" /> Chọn tất cả ({all.length})
+                </CtButton>
+                <CtButton size="sm" variant="outline" disabled={!picked.length} onClick={() => setPicked([])}>
+                  Bỏ chọn
+                </CtButton>
+              </div>
               <div>
-                <div className="mb-1 text-xs font-medium">Góc của product base {baseReady.length ? `(${baseReady.length})` : ""}</div>
+                <div className="mb-1.5 text-xs font-semibold text-muted-foreground">Góc của product base {baseReady.length ? `(${baseReady.length})` : ""}</div>
                 {baseReady.length ? (
-                  <div className="grid grid-cols-3 gap-2 sm:grid-cols-4">{baseReady.map((s) => card(s, false))}</div>
+                  <div className="grid grid-cols-2 gap-3 sm:grid-cols-4 lg:grid-cols-5">{baseReady.map((s) => card(s, false))}</div>
                 ) : (
                   <p className="text-xs text-muted-foreground">
                     Base chưa gắn góc nào sẵn sàng
@@ -168,42 +254,130 @@ export function StudioTrials({ product, way, onAssets, flash }: { product: CtPro
                       <>
                         {" "}
                         —{" "}
-                        <a href={`/base-products/${sets.base_product_id}`} target="_blank" rel="noreferrer" className="font-medium text-foreground underline">
+                        <a href={`/base-products/${sets.base_product_id}`} className="font-medium text-foreground underline">
                           gắn ở trang product base
                         </a>{" "}
-                        (mọi sản phẩm cùng base dùng), hoặc thêm góc riêng cho sản phẩm này ngay dưới.
+                        hoặc ở mục Studio 3D, hoặc thêm góc riêng cho sản phẩm này ngay dưới.
                       </>
                     )}
                   </p>
                 )}
               </div>
               <div>
-                <div className="mb-1 text-xs font-medium">Góc riêng của sản phẩm này {pinned.length ? `(${pinned.length})` : ""}</div>
-                {pinned.length > 0 && <div className="mb-2 grid grid-cols-3 gap-2 sm:grid-cols-4">{pinned.map((s) => card(s, true))}</div>}
+                <div className="mb-1.5 text-xs font-semibold text-muted-foreground">Góc riêng của sản phẩm này {pinned.length ? `(${pinned.length})` : ""}</div>
+                {pinned.length > 0 && <div className="mb-2 grid grid-cols-2 gap-3 sm:grid-cols-4 lg:grid-cols-5">{pinned.map((s) => card(s, true))}</div>}
                 <CtButton size="sm" variant="outline" onClick={() => setAdding((v) => !v)} aria-expanded={adding}>
                   <Plus className="h-3.5 w-3.5" /> Thêm góc khác…
                 </CtButton>
                 {adding && <AddShots taken={[...baseReady.map((s) => s.id), ...pinnedIds]} onPick={(id) => void pin([...pinnedIds, id])} />}
               </div>
-              <div className="flex flex-wrap items-center gap-x-3 gap-y-2 rounded-md border bg-muted/40 px-2 py-1.5 text-xs">
-                <span>{picked.length === 0 ? "Bấm ảnh để chọn một hay nhiều góc." : calls ? `${picked.length} góc · tốn ${calls} lượt ảnh GPT.` : `${picked.length} góc · miễn phí.`}</span>
-                <CtButton size="sm" variant="primary" className="ml-auto" disabled={!picked.length || starting} onClick={() => void start()}>
-                  {starting ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <ImagePlus className="h-3.5 w-3.5" />} {withAi ? "Dựng 3D + AI" : "Dựng 3D"} {picked.length ? `${picked.length} góc` : ""}
-                </CtButton>
-              </div>
-            </>
+              {!withAi && (
+                <Bar>
+                  <span>{picked.length ? `${picked.length} góc đã chọn · miễn phí · ~35 giây/góc` : "Chưa chọn góc nào."}</span>
+                  <CtButton size="md" variant="accent" className="ml-auto" disabled={!picked.length || starting} onClick={() => void start()}>
+                    {starting ? <Loader2 className="h-4 w-4 animate-spin" /> : <ImagePlus className="h-4 w-4" />} {runLabel}
+                  </CtButton>
+                </Bar>
+              )}
+            </div>
           )}
-        </div>
+        </Step>
       )}
+
+      {withAi && (
+        <Step n={3} title="Prompt AI làm lại ánh sáng" hint={`đang dùng: ${source}`}>
+          <div className="space-y-3 text-xs">
+            <CtTextarea value={shownPrompt} onChange={(e) => setPrompt(e.target.value)} rows={4} className="text-xs" aria-label="Prompt AI làm lại ánh sáng" />
+            <div className="flex flex-wrap gap-2">
+              {prompt !== null && (
+                <CtButton size="sm" variant="outline" onClick={() => setPrompt(null)}>
+                  <RotateCcw className="h-3.5 w-3.5" /> Về prompt mặc định
+                </CtButton>
+              )}
+              <span className="self-center text-muted-foreground">
+                {prompt !== null ? "Sửa ở đây là dùng cho mọi góc đã chọn ở lần chạy này (góc có prompt riêng cũng bị thay)." : "Không sửa thì góc nào có prompt riêng dùng prompt riêng, còn lại dùng prompt hệ thống này."}
+              </span>
+            </div>
+            <div className="rounded-lg border border-dashed p-3">
+              <label className="mb-1 block font-semibold" htmlFor="mix-scene">
+                Ghi thêm bối cảnh (không bắt buộc) — nối vào cuối prompt
+              </label>
+              <CtTextarea id="mix-scene" value={scene} onChange={(e) => setScene(e.target.value)} rows={2} className="text-xs" placeholder="vd: buổi sáng nắng ấm, tông kem, có tách cà phê trên bàn đầu giường" />
+              {scenes.length > 0 && (
+                <div className="mt-2">
+                  <div className="mb-1 text-muted-foreground">Lấy từ prompt mockup AI của sản phẩm (tab «Từ prompt»):</div>
+                  <div className="flex flex-wrap gap-1.5">
+                    {scenes.slice(0, 8).map((sc, i) => (
+                      <button key={i} type="button" onClick={() => setScene(sc)} title={sc} className={cx("max-w-full truncate rounded-full border px-2.5 py-1 text-left sm:max-w-[22rem]", scene === sc ? "border-sky-600 bg-sky-50 text-sky-900 dark:bg-sky-950 dark:text-sky-100" : "hover:bg-accent")}>
+                        {i + 1}. {sc}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+              )}
+            </div>
+          </div>
+          <Bar>
+            <span>{picked.length ? `${picked.length} góc · tốn ${picked.length} lượt ảnh GPT · ~75 giây/góc` : "Chọn góc ở bước 2 trước."}</span>
+            <CtButton size="md" variant="accent" className="ml-auto" disabled={!picked.length || starting || !shownPrompt.trim()} onClick={() => void start()}>
+              {starting ? <Loader2 className="h-4 w-4 animate-spin" /> : <Sparkles className="h-4 w-4" />} {runLabel}
+            </CtButton>
+          </Bar>
+        </Step>
+      )}
+
       {error && <p className="text-xs text-red-700 dark:text-red-300">{error}</p>}
+
       {jobs.length > 0 && (
-        <div className="space-y-3">
-          <div className="text-sm font-semibold">Ảnh thử 3D ({jobs.length}) — chọn ảnh nào thì bấm «Đưa vào mockup»</div>
-          {jobs.map((j) => (
-            <Trial key={j.id} job={j} shot={j.shot_id ? byId.get(j.shot_id) : undefined} reload={loadJobs} onAssets={onAssets} flash={flash} />
-          ))}
-        </div>
+        <Step n={way === "mix" ? 4 : way === "3d" ? 3 : 2} title={`Kết quả — ảnh thử 3D (${jobs.length})`} hint="tích ô ở góc trái để làm hàng loạt">
+          <div className="mb-3 flex flex-wrap gap-2 text-xs">
+            <CtButton size="sm" variant="outline" onClick={() => setTick(jobs.map((j) => j.id))}>
+              <Check className="h-3.5 w-3.5" /> Chọn tất cả ({jobs.length})
+            </CtButton>
+            <CtButton size="sm" variant="outline" disabled={!tick.length} onClick={() => setTick([])}>
+              Bỏ chọn
+            </CtButton>
+          </div>
+          <div className="grid gap-3 lg:grid-cols-2">
+            {jobs.map((j) => (
+              <Trial key={j.id} job={j} shot={j.shot_id ? byId.get(j.shot_id) : undefined} ticked={tick.includes(j.id)} onTick={(v) => setTick((t) => (v ? [...t, j.id] : t.filter((x) => x !== j.id)))} onZoom={zoomTrial} reload={loadJobs} onAssets={onAssets} flash={flash} />
+            ))}
+          </div>
+          {tick.length > 0 && (
+            <Bar>
+              <span className="font-medium">{tick.length} ảnh thử đã chọn</span>
+              <CtButton size="sm" variant="accent" disabled={!!bulk || !canGen.length} onClick={() => void runBulk("gen", (j) => studioApi.relightAgain(j.id, (j.input as Inp).prompt), `Đã gửi ${canGen.length} lượt Gen AI`)} title="Làm lại ảnh AI cho các ảnh thử đã chọn, mỗi ảnh với prompt nó đang dùng">
+                {bulk === "gen" ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Sparkles className="h-3.5 w-3.5" />} Gen AI cho {canGen.length} góc ({canGen.length} lượt)
+              </CtButton>
+              <CtButton
+                size="sm"
+                variant="confirm"
+                disabled={!!bulk || !canAdopt.length}
+                onClick={() =>
+                  void runBulk(
+                    "adopt",
+                    async (j) => {
+                      const r = j.result as Res;
+                      const pick = r.relight_url && !r.adopted_relight ? "relight" : r.mockup && !r.adopted_blender && !r.relight_url ? "blender" : null;
+                      if (!pick) return;
+                      const a = await studioApi.adopt(j.id, pick);
+                      if (a.asset) onAssets([a.asset]);
+                    },
+                    "Đã đưa vào Mockups",
+                  )
+                }
+                title="Có ảnh AI thì đưa ảnh AI, chưa có thì đưa ảnh Blender"
+              >
+                {bulk === "adopt" ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Check className="h-3.5 w-3.5" />} Đưa {canAdopt.length} ảnh vào mockup
+              </CtButton>
+              <CtButton size="sm" variant="soft-danger" className="ml-auto" disabled={!!bulk} onClick={() => void runBulk("x", (j) => studioApi.dismiss(j.id), "Đã bỏ các ảnh thử")}>
+                <X className="h-3.5 w-3.5" /> Bỏ {tick.length}
+              </CtButton>
+            </Bar>
+          )}
+        </Step>
       )}
+      <CtLightbox images={zoom?.images ?? []} index={zoom ? zoom.i : null} onIndex={(i) => setZoom((z) => (z && i !== null ? { ...z, i } : null))} />
     </div>
   );
 }
@@ -282,16 +456,17 @@ function AddShots({ taken, onPick }: { taken: string[]; onPick: (id: string) => 
 
 const PLACE: Record<string, string> = { bed: "Trên giường", sofa: "Trên sofa", rack: "Giá treo", table: "Trên bàn", fold: "Gập chồng" };
 
-function Trial({ job, shot, reload, onAssets, flash }: { job: CtRenderJob; shot?: Shot; reload: () => Promise<void>; onAssets: (a: CtAsset[]) => void; flash: (m: string) => void }) {
+function Trial({ job, shot, ticked, onTick, onZoom, reload, onAssets, flash }: { job: CtRenderJob; shot?: Shot; ticked: boolean; onTick: (v: boolean) => void; onZoom: (url: string) => void; reload: () => Promise<void>; onAssets: (a: CtAsset[]) => void; flash: (m: string) => void }) {
   const r = job.result as Res;
   const inp = job.input as Inp;
-  const used = inp.prompt || RELIGHT_PROMPT;
+  const used = inp.prompt || shot?.relight_prompt || RELIGHT_PROMPT;
   const [prompt, setPrompt] = useState(used);
   const [busy, setBusy] = useState("");
   useEffect(() => setPrompt(used), [used]);
   const failed = job.status === "failed" || job.status === "cancelled";
   const blenderWait = !failed && !r.mockup;
   const aiState = r.relight === "running" ? "running" : r.relight?.startsWith("failed") ? "failed" : r.relight_url ? "done" : inp.relight ? (blenderWait ? "waiting" : "running") : "none";
+  const level = prompt !== used ? "temp" : (inp.prompt_level ?? "system");
 
   const act = async (key: string, fn: () => Promise<unknown>) => {
     setBusy(key);
@@ -316,14 +491,14 @@ function Trial({ job, shot, reload, onAssets, flash }: { job: CtRenderJob; shot?
       <figcaption className="mb-1 text-xs font-medium">{label}</figcaption>
       <div className="flex aspect-[4/5] items-center justify-center overflow-hidden rounded-md border bg-muted text-xs text-foreground">
         {url && state === "done" ? (
-          <a href={url} target="_blank" rel="noreferrer" title="Mở ảnh cỡ thật" className="h-full w-full">
+          <button type="button" onClick={() => onZoom(url)} title="Xem lớn" aria-label={`Xem lớn: ${label}`} className="h-full w-full cursor-zoom-in">
             {/* eslint-disable-next-line @next/next/no-img-element -- our R2 picture */}
             <img src={url} alt={label} className="h-full w-full object-cover" />
-          </a>
+          </button>
         ) : state === "failed" ? (
           <span className="p-2 text-center text-red-700 dark:text-red-300">Hỏng: {pick === "relight" ? r.relight?.slice(8) : job.error}</span>
         ) : state === "none" ? (
-          <span className="p-2 text-center">Chưa làm — bấm «Gen lại» bên dưới (1 lượt)</span>
+          <span className="p-2 text-center">Chưa làm — bấm «Gen AI» bên dưới (1 lượt)</span>
         ) : (
           <span className="flex flex-col items-center gap-1 p-2 text-center">
             <Loader2 className="h-5 w-5 animate-spin" />
@@ -332,7 +507,7 @@ function Trial({ job, shot, reload, onAssets, flash }: { job: CtRenderJob; shot?
         )}
       </div>
       {url && state === "done" && (
-        <CtButton size="sm" variant={adopted ? "ghost" : "outline"} className="mt-1 w-full" disabled={!!adopted || busy === pick} onClick={() => void adopt(pick)}>
+        <CtButton size="sm" variant={adopted ? "ghost" : "confirm"} className="mt-1.5 w-full" disabled={!!adopted || busy === pick} onClick={() => void adopt(pick)}>
           {busy === pick ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Check className="h-3.5 w-3.5" />} {adopted ? "Đã ở Mockups" : "Đưa vào mockup"}
         </CtButton>
       )}
@@ -340,11 +515,12 @@ function Trial({ job, shot, reload, onAssets, flash }: { job: CtRenderJob; shot?
   );
 
   return (
-    <div className="rounded-lg border p-2">
+    <div className={cx("rounded-lg border-2 bg-background p-3", ticked ? "border-sky-600 dark:border-sky-400" : "border-border")}>
       <div className="mb-2 flex items-center gap-2 text-xs">
-        <span className="min-w-0 flex-1 truncate font-medium">{shot ? `${shot.studio?.name ?? ""} · ${shot.name}` : inp.shot_name ?? "Góc"}</span>
+        <input type="checkbox" checked={ticked} onChange={(e) => onTick(e.target.checked)} aria-label="Chọn ảnh thử này" className="h-4 w-4 shrink-0 accent-sky-600" />
+        <span className="min-w-0 flex-1 truncate font-semibold">{shot ? `${shot.studio?.name ?? ""} · ${shot.name}` : inp.shot_name ?? "Góc"}</span>
         <span className="shrink-0 text-muted-foreground">{new Date(job.created_at).toLocaleString("vi-VN", { hour: "2-digit", minute: "2-digit", day: "2-digit", month: "2-digit" })}</span>
-        <CtButton size="sm" variant="ghost" disabled={busy === "x"} onClick={() => void act("x", () => studioApi.dismiss(job.id))} title="Bỏ lần thử này (ảnh đã đưa vào Mockups vẫn giữ)">
+        <CtButton size="sm" variant="soft-danger" disabled={busy === "x"} onClick={() => void act("x", () => studioApi.dismiss(job.id))} title="Bỏ lần thử này (ảnh đã đưa vào Mockups vẫn giữ)">
           <X className="h-3.5 w-3.5" /> Bỏ
         </CtButton>
       </div>
@@ -352,12 +528,12 @@ function Trial({ job, shot, reload, onAssets, flash }: { job: CtRenderJob; shot?
         {pic("Blender thô", r.mockup, failed ? "failed" : r.mockup ? "done" : "running", "blender", r.adopted_blender)}
         {pic("AI làm lại ánh sáng", r.relight_url, failed ? "failed" : aiState, "relight", r.adopted_relight)}
       </div>
-      <details className="mt-2 text-xs">
-        <summary className="flex min-h-6 cursor-pointer items-center">Prompt AI — đang dùng {LEVEL[inp.prompt_level ?? "system"] ?? LEVEL.system}</summary>
-        <CtTextarea value={prompt} onChange={(e) => setPrompt(e.target.value)} rows={5} className="mt-1 text-xs" aria-label="Prompt AI làm lại ánh sáng" />
-        <div className="mt-1 flex flex-wrap gap-1.5">
-          <CtButton size="sm" variant="outline" disabled={!r.mockup || r.relight === "running" || busy === "re" || !prompt.trim()} onClick={() => void act("re", () => studioApi.relightAgain(job.id, prompt))} title="Làm lại ảnh AI của góc này với prompt trong ô — tốn 1 lượt ảnh GPT">
-            {busy === "re" ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <RotateCcw className="h-3.5 w-3.5" />} Gen lại (1 lượt)
+      <div className="mt-3 space-y-1.5 text-xs">
+        <div className="text-muted-foreground">Prompt AI — {LEVEL[level] ?? LEVEL.system}</div>
+        <CtTextarea value={prompt} onChange={(e) => setPrompt(e.target.value)} rows={3} className="text-xs" aria-label="Prompt AI làm lại ánh sáng" />
+        <div className="flex flex-wrap gap-1.5">
+          <CtButton size="sm" variant="accent" disabled={!r.mockup || r.relight === "running" || busy === "re" || !prompt.trim()} onClick={() => void act("re", () => studioApi.relightAgain(job.id, prompt))} title="Làm ảnh AI của góc này với prompt trong ô — tốn 1 lượt ảnh GPT">
+            {busy === "re" ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Sparkles className="h-3.5 w-3.5" />} Gen AI (1 lượt)
           </CtButton>
           {shot && (
             <CtButton
@@ -372,16 +548,16 @@ function Trial({ job, shot, reload, onAssets, flash }: { job: CtRenderJob; shot?
               }
               title="Mọi sản phẩm thử trên góc này sẽ dùng prompt trong ô"
             >
-              {busy === "save" ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Save className="h-3.5 w-3.5" />} Lưu làm prompt của góc này
+              {busy === "save" ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Save className="h-3.5 w-3.5" />} Lưu làm prompt của góc
             </CtButton>
           )}
           {prompt !== RELIGHT_PROMPT && (
             <CtButton size="sm" variant="ghost" onClick={() => setPrompt(RELIGHT_PROMPT)}>
-              Về prompt mặc định
+              <RotateCcw className="h-3.5 w-3.5" /> Về mặc định
             </CtButton>
           )}
         </div>
-      </details>
+      </div>
     </div>
   );
 }

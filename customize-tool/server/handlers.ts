@@ -4,6 +4,7 @@
  */
 
 import { inChunks } from "./in-chunks";
+import { getitAfter } from "./getit-sync";
 import { NextResponse } from "next/server";
 import { CT_CONFIG, CT_TABLES } from "../config";
 import { CT_PHOTO_MULTI_MAX } from "../types";
@@ -409,6 +410,8 @@ export async function updateProduct(s: CtSession, productId: string, body: CtUpd
   }
   // Its folder in the library (artworks, a v2 set's cliparts) carries its name.
   if (patch.name && patch.name !== product.name) await renameProductFolder(s.supabase, productId, patch.name);
+  // "Chạy ads" → GetIt (server/getit-sync.ts): the product's card follows the pick, its name, its picture order.
+  if (data?.kind === "product" && normalizeProductConfig(data.config).adsPick) getitAfter(productId);
   return NextResponse.json({ product: data });
 }
 
@@ -854,6 +857,7 @@ export async function runDeploy(s: CtSession, product: CtProduct, body: CtDeploy
   }
   const { data: updated, error } = await s.supabase.from(CT_TABLES.products).update(patch).eq("id", productId).select("*").single<CtProduct>();
   if (error) return { error: missingShopifyColumn(error.message), status: 500 };
+  if (normalizeProductConfig(updated?.config).adsPick) getitAfter(productId);
   return { product: updated, publish: pub.publish, shopify: result.link, previewUrl: result.previewUrl, warnings: [...(staticPrintUrl ? ["Sản phẩm không có gì cho khách chọn: trang bán là sản phẩm Shopify thường (không gọi flexi2), mỗi đơn kèm sẵn file in."] : []), ...result.warnings] };
 }
 

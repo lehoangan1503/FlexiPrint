@@ -17,6 +17,7 @@ import { deleteBaseProduct } from "../base-products";
 import { deletePriceTable, listPriceTables } from "../price-tables";
 import { deleteShopifyProduct, setShopifyStatus, shopifyConfigured } from "../shopify";
 import { storeOfProduct } from "../stores";
+import { getitConfigured, syncAllAdsToGetit, syncProductToGetit } from "../getit-sync";
 import type { CtSession } from "../supabase";
 import { OPT_TASK_ARG, actorOf, json } from "./task-common";
 import type { CtMcpContext, CtMcpTool } from "./tools";
@@ -246,6 +247,21 @@ export const CT_MCP_CRUD_TOOLS: CtMcpTool[] = [
       const out = await answer(await listProducts(s, str(args.q).trim(), "product", str(args.store).trim() || "all", { limit: 1000, ads: true }));
       const rows = (out.products as Array<{ id: string; name: string; shopify?: { url?: string } | null }>) ?? [];
       return json({ total: out.total, products: rows.map((p) => ({ product_id: p.id, name: p.name, shopify: p.shopify?.url ?? null })) });
+    },
+  },
+  {
+    name: "sync_ads_to_getit",
+    description: "Push the \"Chạy ads\" products of the GetIt store (Caridora) to GetIt's folder POD > Caridora: one card per product, its name + its main picture (picture 1 of its Shopify order); a card already there is updated in place. Runs by itself after an ads pick, a rename, a mockup order change and a deploy, and hourly — call it only when the user asks to push now. product_id = that one only; default every one.",
+    inputSchema: { type: "object", properties: { ...OPT_TASK_ARG, product_id: { type: "string", description: "One product; default every ads product of the store." } }, required: [] },
+    callers: ["agent", "user"],
+    run: async (ctx, args) => {
+      const s = await session(ctx, args);
+      if (!getitConfigured()) throw new Error("GetIt is not set up on this server (GETIT_URL / GETIT_API_TOKEN / GETIT_TAG_ID)");
+      if (str(args.product_id)) {
+        const p = await owned(s, idOf(args, "product_id"));
+        return json(await syncProductToGetit(s.supabase, p.id));
+      }
+      return json(await syncAllAdsToGetit(s.supabase));
     },
   },
   {

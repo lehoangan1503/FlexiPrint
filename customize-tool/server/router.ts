@@ -73,6 +73,7 @@
  *
  * Cron (Bearer CT_CRON_SECRET, no session):
  *   POST   cron/cleanup                  delete cached photo results older than 24 h
+ *   POST   cron/getit                    every "Chạy ads" product of GETIT_STORE → its GetIt card (server/getit-sync.ts)
  *   POST   cron/template-cdn             every deployed product's template copied to the CDN + its Shopify metafield (server/template-cdn.ts)
  *
  * Editor photo tools:
@@ -175,6 +176,7 @@ import * as productMockups from "./product-mockups";
 import * as mockupSamples from "./mockup-samples";
 import { autoDeploy } from "./auto-deploy";
 import { cronTemplateCdn } from "./template-cdn";
+import { cronGetit } from "./getit-sync";
 import * as packs from "./mockup-packs";
 import { dispatchChar } from "./char/router";
 import * as packImages from "./pack-images";
@@ -270,6 +272,7 @@ async function route(req: NextRequest, path: string[]): Promise<NextResponse> {
   if (path[0] === "public") return dispatchPublic(req, path);
   if (path[0] === "cron" && path[1] === "cleanup" && req.method === "POST") return h.cronCleanup(req.headers.get("authorization"));
   if (path[0] === "cron" && path[1] === "template-cdn" && req.method === "POST") return cronTemplateCdn(req.headers.get("authorization"));
+  if (path[0] === "cron" && path[1] === "getit" && req.method === "POST") return cronGetit(req.headers.get("authorization"));
   if (path[0] === "cron" && path[1] === "base-scenes" && req.method === "POST") return cronBaseScenes(req.headers.get("authorization"), await readJson<unknown>(req));
   if (path[0] === "mcp" && path.length === 1) return mcpEndpoint(req);
   // The render machine (server/render-jobs.ts): its own token, no session.

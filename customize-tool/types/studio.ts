@@ -45,6 +45,15 @@ export type CtStudioEdit =
   | { op: "material"; object: string; color: string; roughness?: number }
   | { op: "add"; asset: string; name?: string; at: [number, number, number]; z_deg?: number; scale?: number };
 
+/** Props studio_room.py can add (op "add"; blender_mockup assets/ph/mod/, docs/standard/edits-json.md there, 15/12/2026). */
+export const CT_STUDIO_ASSETS = [
+  { value: "ClassicNightstand_01", label: "Tủ đầu giường cổ điển" },
+  { value: "ceramic_vase_01", label: "Bình gốm" },
+  { value: "potted_plant_01", label: "Chậu cây" },
+  { value: "throw_pillows_01", label: "Gối trang trí" },
+  { value: "wicker_basket_02", label: "Giỏ mây" },
+] as const;
+
 export interface CtStudio {
   id: string;
   user_id: string | null;
@@ -85,6 +94,8 @@ export interface CtStudioCamera {
   aspect: number;
   /** Long side in px of the template render. */
   resolution?: number;
+  /** "Cận chất liệu": a very close shot — Blender makes the fleece grain bigger so the fabric reads (studio_room.py, camera named "table2…"). */
+  macro?: boolean;
   /** The frame's up (roll), Blender unit vector. Missing on shots saved before 15/12/2026 → lib/studio-camera defaultUp. */
   up?: [number, number, number];
 }

@@ -139,7 +139,7 @@ flexiprint_save_files (urls → a folder).
   Shots on a product (since 2026-12-15): get_product_shots {product_id} = base (inherited from the base's studios) +
   pinned; set_product_shots {product_id, shot_ids} pins any ready shot (list_ready_shots) — no base link needed.
   duplicate_studio_shot {studio_id, shot_id, name?} copies a shot (template reused) to keep your own prompt on it.
-  camera.up = the frame's up (roll). Keep it when copying a camera; omit it only for a fresh camera you made.
+  camera.macro: true = "Cận chất liệu" (very close shot: Blender makes the fleece grain bigger). camera.up = the frame's up (roll). Keep it when copying a camera; omit it only for a fresh camera you made.
 - Studio video (since 2026-12-14): words, never keyframes. plan_camera_move {studio_id, from_shot, kind | text,
   to_shot?, seconds?, fps?, amount?} → the plan + first/last camera; tell the user what it will do, then
   render_camera_move (same args + product_id? resolution?) → job; wait_render_job → result.files.video (mp4, EEVEE,

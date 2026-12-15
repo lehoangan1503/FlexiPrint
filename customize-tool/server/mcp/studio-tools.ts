@@ -27,7 +27,7 @@ const CAMERA_ARG = {
   camera: {
     type: "object",
     description:
-      "Blender metres, Z up: {position:[x,y,z], target:[x,y,z] (the point looked at), lens: focal length mm (36 mm sensor; 35 default), aspect: width/height (0.8 = 4:5 default), resolution?: long side px 256–4096, up?: [x,y,z] the frame's up (roll) — keep it when copying a camera from get_studio}.",
+      "Blender metres, Z up: {position:[x,y,z], target:[x,y,z] (the point looked at), lens: focal length mm (36 mm sensor; 35 default), aspect: width/height (0.8 = 4:5 default), resolution?: long side px 256–4096, up?: [x,y,z] the frame's up (roll), macro?: true for a very close fabric shot (bigger fleece grain) — keep up and macro when copying a camera from get_studio}.",
   },
 };
 const STUDIO_FIELDS = {
@@ -155,7 +155,7 @@ export const CT_MCP_STUDIO_TOOLS: CtMcpTool[] = [
   {
     name: "set_studio_edits",
     description:
-      "Deep edits of a studio's scene, the WHOLE list (empty removes all), applied in order at the next build_studio_scene. Each: {op:\"move\", object, to?:[x,y,z] | by?:[dx,dy,dz]} · {op:\"rotate\", object, z_deg} · {op:\"scale\", object, factor 0.2–5} · {op:\"hide\", object} · {op:\"material\", object, color:\"#rrggbb\", roughness?} · {op:\"add\", asset, name?, at:[x,y,z], z_deg?, scale?}. object = a name from list_studio_objects; metres, Z up. Read list_studio_objects first (it shows the current edits). Applied only once the render machine's studio_room.py supports --edits-json; until then they are saved but have no effect.",
+      "Deep edits of a studio's scene, the WHOLE list (empty removes all), applied in order at the next build_studio_scene. Each: {op:\"move\", object, to?:[x,y,z] | by?:[dx,dy,dz]} · {op:\"rotate\", object, z_deg} · {op:\"scale\", object, factor 0.2–5} · {op:\"hide\", object} · {op:\"material\", object, color:\"#rrggbb\", roughness?} · {op:\"add\", asset: ClassicNightstand_01 | ceramic_vase_01 | potted_plant_01 | throw_pillows_01 | wicker_basket_02, name?, at:[x,y,z] (bottom centre), z_deg?, scale?}. move.to / location = the bounding-box centre. object = a name from list_studio_objects; metres, Z up. Read list_studio_objects first (it shows the current edits). Applied only once the render machine's studio_room.py supports --edits-json; until then they are saved but have no effect.",
     inputSchema: { type: "object", properties: { ...OPT_TASK_ARG, studio_id: { type: "string", description: "Id, or a code / name (S7)." }, edits: { type: "array", description: "The whole list of edits (see above).", items: { type: "object" } } }, required: ["studio_id", "edits"] },
     callers: ["agent", "user"],
     run: async (ctx, args) => {

@@ -342,12 +342,20 @@ export function StudioPanel({ studioId, products, onMockup }: { studioId: string
                       if (!v) return;
                       const lose = s.status === "ready" || s.status === "failed";
                       if (lose && !(await ctConfirm({ title: `Cập nhật “${s.name}” theo khung nhìn hiện tại?`, message: "Khung mẫu đã dựng của góc này sẽ bỏ đi, góc về «chưa dựng» — bấm Dựng khung mẫu lại sau.", confirmLabel: "Cập nhật góc" }))) return;
-                      await studioApi.updateShot(studio.id, s.id, { camera: v.getCamera() }).then(reload, (e: Error) => setError(e.message));
+                      await studioApi.updateShot(studio.id, s.id, { camera: { ...v.getCamera(), ...(s.camera.macro ? { macro: true } : {}) } }).then(reload, (e: Error) => setError(e.message));
                     }}
                   >
                     Cập nhật góc
                   </CtButton>
                 )}
+                <label className="inline-flex min-h-8 items-center gap-1 rounded px-1 text-xs text-foreground/80" title="Góc rất cận: Blender làm hạt nỉ to hơn để thấy rõ chất vải (đổi xong phải dựng lại khung mẫu)">
+                  <input
+                    type="checkbox"
+                    checked={!!s.camera.macro}
+                    onChange={(e) => void studioApi.updateShot(studio.id, s.id, { camera: { ...s.camera, macro: e.target.checked } }).then(reload, (er: Error) => setError(er.message))}
+                  />
+                  Cận chất liệu
+                </label>
                 <CtButton
                   size="sm"
                   variant="ghost"

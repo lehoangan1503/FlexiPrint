@@ -22,6 +22,7 @@
 
 import { NextResponse } from "next/server";
 import { CT_TABLES } from "../config";
+import { CT_STUDIO_ASSETS } from "../types/studio";
 import type { CtStudio, CtStudioCamera, CtStudioConfig, CtStudioDetail, CtStudioEdit, CtStudioKind, CtStudioShot, CtStudioSummary } from "../types/studio";
 import type { CtSession } from "./supabase";
 
@@ -109,6 +110,7 @@ export function normalizeCamera(raw: unknown): CtStudioCamera {
     if (!(r >= 256 && r <= 4096)) throw new Error("camera.resolution phải trong 256–4096 px");
     out.resolution = r;
   }
+  if (c.macro === true) out.macro = true;
   return out;
 }
 
@@ -393,7 +395,7 @@ export function normalizeEdits(raw: unknown): CtStudioEdit[] {
       }
       case "add": {
         const asset = text(e.asset, 120);
-        if (!asset) throw new Error(`${at}.asset: tên đồ trong thư viện của studio_room.py`);
+        if (!CT_STUDIO_ASSETS.some((a) => a.value === asset)) throw new Error(`${at}.asset: một trong ${CT_STUDIO_ASSETS.map((a) => a.value).join(", ")}`);
         const name = text(e.name, 120);
         const z = e.z_deg === undefined || e.z_deg === "" ? undefined : Number(e.z_deg);
         const sc = e.scale === undefined || e.scale === "" ? undefined : Number(e.scale);

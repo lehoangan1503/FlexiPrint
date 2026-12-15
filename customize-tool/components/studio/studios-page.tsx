@@ -11,7 +11,7 @@
 import { useCallback, useEffect, useState } from "react";
 import { ArrowLeft, Box, Copy, Download, Loader2, Pencil, Plus, RefreshCw, Save, Trash2, X } from "lucide-react";
 import { ThemeToggle } from "@/components/theme-toggle";
-import type { CtStudioConfig, CtStudioDetail, CtStudioEdit, CtStudioSummary } from "../../types/studio";
+import { CT_STUDIO_ASSETS, type CtStudioConfig, type CtStudioDetail, type CtStudioEdit, type CtStudioSummary } from "../../types/studio";
 import { studioApi } from "../../lib/studio-api";
 import { ctApi } from "../../lib/api-client";
 import { CtButton, CtInput, CtLightbox, CtSelect, cx } from "../ui";
@@ -392,12 +392,14 @@ const OPS: Array<{ value: CtStudioEdit["op"]; label: string }> = [
   { value: "scale", label: "Phóng to/nhỏ" },
   { value: "hide", label: "Ẩn" },
   { value: "material", label: "Đổi màu" },
+  { value: "add", label: "Thêm đồ" },
 ];
 
-type Row = { op: CtStudioEdit["op"]; object: string; a: string; b: string; c: string; color: string; num: string; raw?: CtStudioEdit };
+type Row = { op: CtStudioEdit["op"]; object: string; a: string; b: string; c: string; color: string; num: string; asset?: string };
 
 function toRow(e: CtStudioEdit): Row {
-  const base: Row = { op: e.op, object: "object" in e ? e.object : "", a: "0", b: "0", c: "0", color: "#ffffff", num: "", raw: e };
+  const base: Row = { op: e.op, object: "object" in e ? e.object : "", a: "0", b: "0", c: "0", color: "#ffffff", num: "" };
+  if (e.op === "add") return { ...base, asset: e.asset, a: String(e.at[0]), b: String(e.at[1]), c: String(e.at[2]), num: e.z_deg === undefined ? "" : String(e.z_deg) };
   if (e.op === "move") {
     const v = e.by ?? e.to ?? [0, 0, 0];
     return { ...base, a: String(v[0]), b: String(v[1]), c: String(v[2]) };
@@ -409,8 +411,8 @@ function toRow(e: CtStudioEdit): Row {
 }
 
 function fromRow(r: Row): CtStudioEdit {
-  if (r.op === "add" && r.raw) return r.raw;
   const n = (s: string) => Number(s) || 0;
+  if (r.op === "add") return { op: "add", asset: r.asset ?? CT_STUDIO_ASSETS[0].value, at: [n(r.a), n(r.b), n(r.c)], ...(r.num !== "" ? { z_deg: n(r.num) } : {}) };
   switch (r.op) {
     case "move":
       return { op: "move", object: r.object, by: [n(r.a), n(r.b), n(r.c)] };
@@ -471,12 +473,13 @@ function ObjectsCard({ detail, onSaved }: { detail: CtStudioDetail; onSaved: () 
         <h3 className="text-xs font-semibold">Chỉnh sửa ({rows.length})</h3>
         {rows.map((r, i) => (
           <div key={i} className="flex flex-wrap items-center gap-1.5 rounded-lg border bg-background p-2">
-            {r.op === "add" ? (
-              <span className="text-xs">Thêm đồ «{r.raw && "asset" in r.raw ? r.raw.asset : ""}» (sửa qua AI)</span>
-            ) : (
+            {(
               <>
                 <CtSelect<string> value={r.op} onChange={(v) => set(i, { op: v as Row["op"] })} ariaLabel="Thao tác" options={OPS} />
-                <CtSelect<string> value={r.object || "__none"} onChange={(v) => set(i, { object: v === "__none" ? "" : v })} ariaLabel="Vật thể" placeholder="Chọn vật thể" options={[...(r.object && !objects.some((o) => o.name === r.object) ? [{ value: r.object, label: r.object }] : []), ...objects.map((o) => ({ value: o.name, label: o.name }))]} />
+                {r.op === "add" && <CtSelect<string> value={r.asset ?? CT_STUDIO_ASSETS[0].value} onChange={(v) => set(i, { asset: v })} ariaLabel="Đồ cần thêm" options={CT_STUDIO_ASSETS.map((x) => ({ value: x.value, label: x.label }))} />}
+                {r.op === "add" && (["a", "b", "c"] as const).map((k, j) => <CtInput key={k} type="number" step={0.05} className="w-20" value={r[k]} onChange={(e) => set(i, { [k]: e.target.value })} aria-label={`Đặt tại ${"xyz"[j]} (m)`} placeholder={"xyz"[j]} />)}
+                {r.op === "add" && <CtInput type="number" className="w-24" value={r.num} onChange={(e) => set(i, { num: e.target.value })} aria-label="Xoay (độ)" placeholder="xoay °" />}
+                {r.op !== "add" && <CtSelect<string> value={r.object || "__none"} onChange={(v) => set(i, { object: v === "__none" ? "" : v })} ariaLabel="Vật thể" placeholder="Chọn vật thể" options={[...(r.object && !objects.some((o) => o.name === r.object) ? [{ value: r.object, label: r.object }] : []), ...objects.map((o) => ({ value: o.name, label: o.name }))]} />}
                 {r.op === "move" && (["a", "b", "c"] as const).map((k, j) => <CtInput key={k} type="number" step={0.05} className="w-20" value={r[k]} onChange={(e) => set(i, { [k]: e.target.value })} aria-label={`Dời ${"xyz"[j]} (m)`} placeholder={"xyz"[j]} />)}
                 {r.op === "rotate" && <CtInput type="number" className="w-24" value={r.num} onChange={(e) => set(i, { num: e.target.value })} aria-label="Xoay (độ)" placeholder="độ" />}
                 {r.op === "scale" && <CtInput type="number" step={0.1} className="w-24" value={r.num} onChange={(e) => set(i, { num: e.target.value })} aria-label="Hệ số" placeholder="×1.2" />}

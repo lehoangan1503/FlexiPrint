@@ -3,8 +3,8 @@
 /**
  * "Mockup Studio 3D" on the product page: the product's design on the ready shots of the studios linked to its base.
  * Laid out as numbered steps (asked 2026-12-15: "giao diện rối, khối chưa tách"): 1 Chọn cách (ai-mockups.tsx) ·
- * 2 Chọn góc (each shot is a row: the shot left, ITS trials right, newest first — asked 2026-12-15: results in the same block
- * as the 3D shots, no separate «Kết quả») · 3 Prompt AI (mix only). Each step is its own card. Shots: tick many (click the whole card),
+ * 2 Chọn góc (a grid; a tried shot gets a green ring + «Đã thử · n» and its newest trial as thumbnail, violet when one went to
+ * Mockups; its trials sit right under the grid IN the same block, a click on the badge scrolls there — asked 2026-12-15) · 3 Prompt AI (mix only). Each step is its own card. Shots: tick many (click the whole card),
  * "Chọn tất cả/Bỏ chọn", one accent run button. Tries: prompt + «Gen AI» always shown, tick many → sticky bulk bar
  * (Gen AI N lượt · Đưa N ảnh vào mockup · Bỏ). Every picture opens in CtLightbox on the page — NEVER a new tab
  * (rule 2026-12-15). The mix prompt = shot prompt (or the system RELIGHT_PROMPT) + an optional scene note, which can
@@ -43,6 +43,8 @@ export function Step({ n, title, hint, children, className }: { n: number; title
 }
 
 /** Sticky action bar at the bottom of a step. */
+const GRID = "grid grid-cols-2 gap-3 sm:grid-cols-4 lg:grid-cols-5";
+
 function Bar({ children }: { children: ReactNode }) {
   return <div className="sticky bottom-2 z-10 mt-3 flex flex-wrap items-center gap-2 rounded-lg border border-sky-600/40 bg-background/95 px-3 py-2 text-xs shadow-md backdrop-blur">{children}</div>;
 }
@@ -57,6 +59,8 @@ export function StudioTrials({ product, way, scenes = [], onAssets, flash }: { p
   const [sets, setSets] = useState<ProductShots | null>(null);
   const [picked, setPicked] = useState<string[]>([]);
   const [jobs, setJobs] = useState<CtRenderJob[]>([]);
+  // The shot whose trials were just jumped to (badge click): its trial cards glow a moment.
+  const [glow, setGlow] = useState<string | null>(null);
   const [starting, setStarting] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [adding, setAdding] = useState(false);
@@ -179,16 +183,29 @@ export function StudioTrials({ product, way, scenes = [], onAssets, flash }: { p
 
   const card = (s: ShotWithStudio, own: boolean) => {
     const on = picked.includes(s.id);
+    const mine = jobs.filter((j) => j.shot_id === s.id);
+    const lastPic = [...mine].sort((a, b) => b.created_at.localeCompare(a.created_at)).map((j) => (j.result as Res).relight_url || (j.result as Res).mockup).find(Boolean);
+    const kept = mine.some((j) => (j.result as Res).adopted_blender || (j.result as Res).adopted_relight);
     const toggle = () => setPicked((p) => (on ? p.filter((x) => x !== s.id) : [...p, s.id]));
     return (
-      <div key={s.id} className={cx("relative overflow-hidden rounded-lg border-2 bg-background transition", on ? "border-sky-600 shadow-md dark:border-sky-400" : "border-transparent ring-1 ring-border hover:ring-foreground/40")}>
+      <div key={s.id} className={cx("relative overflow-hidden rounded-lg border-2 bg-background transition", on ? "border-sky-600 shadow-md dark:border-sky-400" : "border-transparent hover:ring-foreground/40", mine.length ? (kept ? "ring-2 ring-violet-500" : "ring-2 ring-emerald-500") : "ring-1 ring-border")}>
         <button type="button" aria-pressed={on} onClick={toggle} className="relative block w-full text-left" title={`${on ? "Bỏ chọn" : "Chọn"} «${s.name}»`}>
           {/* eslint-disable-next-line @next/next/no-img-element -- our R2 picture */}
-          <img src={s.template.image} alt={s.name} className="aspect-[4/5] w-full object-cover" />
+          <img src={lastPic ?? s.template.image} alt={s.name} className="aspect-[4/5] w-full object-cover" />
           <span className={cx("absolute left-1.5 top-1.5 flex h-6 w-6 items-center justify-center rounded-full border-2 shadow", on ? "border-sky-600 bg-sky-600 text-white" : "border-white bg-black/30 text-transparent")}>
             <Check className="h-4 w-4" />
           </span>
         </button>
+        {mine.length > 0 && (
+          <button
+            type="button"
+            onClick={() => goTrials(s.id)}
+            title="Tới ảnh thử của góc này"
+            className={cx("absolute bottom-9 left-1.5 rounded-full px-2 py-0.5 text-[11px] font-semibold text-white shadow", kept ? "bg-violet-700" : "bg-emerald-700")}
+          >
+            {kept ? "Đã vào mockup" : "Đã thử"} · {mine.length}
+          </button>
+        )}
         <button type="button" onClick={() => zoomShot(s)} aria-label={`Xem lớn «${s.name}»`} title="Xem lớn" className="absolute right-1.5 top-1.5 flex h-7 w-7 items-center justify-center rounded-md bg-black/55 text-white hover:bg-black/75">
           <Maximize2 className="h-3.5 w-3.5" />
         </button>
@@ -222,28 +239,20 @@ export function StudioTrials({ product, way, scenes = [], onAssets, flash }: { p
     );
   };
 
-  const listed = new Set(all.map((s) => s.id));
   const newest = (a: CtRenderJob, b: CtRenderJob) => b.created_at.localeCompare(a.created_at);
-  const orphans = jobs.filter((j) => !j.shot_id || !listed.has(j.shot_id)).sort(newest);
   const trialEl = (j: CtRenderJob) => (
-    <Trial key={j.id} job={j} shot={j.shot_id ? byId.get(j.shot_id) : undefined} ticked={tick.includes(j.id)} onTick={(v) => setTick((t) => (v ? [...t, j.id] : t.filter((x) => x !== j.id)))} onZoom={zoomTrial} reload={loadJobs} onAssets={onAssets} flash={flash} />
+    <div key={j.id} data-trial-shot={j.shot_id ?? ""} className={cx("min-w-0 rounded-lg transition", glow && glow === j.shot_id && "ring-4 ring-amber-400")}>
+    <Trial job={j} shot={j.shot_id ? byId.get(j.shot_id) : undefined} ticked={tick.includes(j.id)} onTick={(v) => setTick((t) => (v ? [...t, j.id] : t.filter((x) => x !== j.id)))} onZoom={zoomTrial} reload={loadJobs} onAssets={onAssets} flash={flash} />
+    </div>
   );
-  /** One shot = one row: the shot (pick / zoom / rename) on the left, its trials on the right, newest first. */
-  const row = (s: ShotWithStudio, own: boolean) => {
-    const mine = jobs.filter((j) => j.shot_id === s.id).sort(newest);
-    return (
-      <div key={s.id} className="flex flex-col gap-3 rounded-xl border bg-muted/30 p-2.5 sm:flex-row">
-        <div className="w-36 shrink-0">{card(s, own)}</div>
-        <div className="min-w-0 flex-1">
-          {mine.length ? (
-            <div className="grid grid-cols-1 gap-3">{mine.map(trialEl)}</div>
-          ) : (
-            <p className="flex h-full items-center text-xs text-foreground/70">Chưa thử góc này — chọn rồi bấm «{withAi ? "Dựng 3D + AI" : "Dựng 3D"}».</p>
-          )}
-        </div>
-      </div>
-    );
+  const goTrials = (shotId: string) => {
+    setGlow(shotId);
+    document.querySelector(`[data-trial-shot="${shotId}"]`)?.scrollIntoView({ behavior: "smooth", block: "center" });
+    window.setTimeout(() => setGlow((g) => (g === shotId ? null : g)), 2500);
   };
+  // Trials of listed shots first (in the shots' order), newest first within a shot; then those of shots no longer listed.
+  const order = new Map(all.map((s, i) => [s.id, i]));
+  const results = [...jobs].sort((a, b) => (order.get(a.shot_id ?? "") ?? 1e9) - (order.get(b.shot_id ?? "") ?? 1e9) || newest(a, b));
 
   const shownPrompt = prompt ?? RELIGHT_PROMPT;
   const source = prompt !== null ? "sửa tạm cho lần chạy này" : ownPrompt ? `hệ thống · ${ownPrompt} góc đã chọn dùng prompt riêng của góc` : "prompt mặc định của hệ thống";
@@ -252,7 +261,7 @@ export function StudioTrials({ product, way, scenes = [], onAssets, flash }: { p
   return (
     <div className="space-y-4" data-studio-trials>
       {way !== "ai" && (
-        <Step n={2} title="Chọn góc máy và ảnh thử" hint="bấm ảnh góc để chọn; ảnh thử của góc hiện ngay bên phải">
+        <Step n={2} title="Chọn góc máy và ảnh thử" hint="bấm ảnh để chọn (viền xanh dương); góc đã thử có nhãn xanh lá — bấm nhãn để tới ảnh thử">
           {sets === null ? (
             <p className="flex items-center gap-1.5 text-xs text-muted-foreground">
               <Loader2 className="h-3.5 w-3.5 animate-spin" /> Đang tải các góc máy…
@@ -281,7 +290,7 @@ export function StudioTrials({ product, way, scenes = [], onAssets, flash }: { p
               <div>
                 <div className="mb-1.5 text-xs font-semibold text-muted-foreground">Góc của product base {baseReady.length ? `(${baseReady.length})` : ""}</div>
                 {baseReady.length ? (
-                  <div className="space-y-3">{baseReady.map((s) => row(s, false))}</div>
+                  <div className={GRID}>{baseReady.map((s) => card(s, false))}</div>
                 ) : (
                   <p className="text-xs text-muted-foreground">
                     Base chưa gắn góc nào sẵn sàng
@@ -300,12 +309,18 @@ export function StudioTrials({ product, way, scenes = [], onAssets, flash }: { p
               </div>
               <div>
                 <div className="mb-1.5 text-xs font-semibold text-muted-foreground">Góc riêng của sản phẩm này {pinned.length ? `(${pinned.length})` : ""}</div>
-                {pinned.length > 0 && <div className="mb-2 space-y-3">{pinned.map((s) => row(s, true))}</div>}
+                {pinned.length > 0 && <div className={cx(GRID, "mb-2")}>{pinned.map((s) => card(s, true))}</div>}
                 <CtButton size="sm" variant="outline" onClick={() => setAdding((v) => !v)} aria-expanded={adding}>
                   <Plus className="h-3.5 w-3.5" /> Thêm góc khác…
                 </CtButton>
                 {adding && <AddShots taken={[...baseReady.map((s) => s.id), ...pinnedIds]} onPick={(id) => void pin([...pinnedIds, id])} />}
               </div>
+              {results.length > 0 && (
+                <div className="border-t pt-3">
+                  <div className="mb-2 text-xs font-semibold text-muted-foreground">Ảnh thử ({results.length}) — mới nhất trước trong từng góc</div>
+                  <div className="grid grid-cols-1 gap-3 xl:grid-cols-2">{results.map(trialEl)}</div>
+                </div>
+              )}
               {!withAi && !tick.length && (
                 <Bar>
                   <span>{picked.length ? `${picked.length} góc đã chọn · miễn phí · ~35 giây/góc` : "Chưa chọn góc nào."}</span>
@@ -363,12 +378,6 @@ export function StudioTrials({ product, way, scenes = [], onAssets, flash }: { p
 
       {error && <p className="text-xs text-red-700 dark:text-red-300">{error}</p>}
 
-      {way !== "ai" && orphans.length > 0 && (
-        <div className="rounded-xl border bg-card p-4 shadow-sm">
-          <div className="mb-2 text-xs font-semibold text-muted-foreground">Ảnh thử của góc không còn trong danh sách ({orphans.length})</div>
-          <div className="grid gap-3 lg:grid-cols-2">{orphans.map(trialEl)}</div>
-        </div>
-      )}
       {way !== "ai" && (
         <>
           {tick.length > 0 && (

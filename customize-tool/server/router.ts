@@ -342,6 +342,7 @@ async function route(req: NextRequest, path: string[]): Promise<NextResponse> {
     const form = await req.formData().catch(() => null);
     return st.uploadAiStyleRefs(session, form);
   }
+  if (head === "studios" && id === "find" && !sub && method === "GET") return studios.findStudio(session, req.nextUrl.searchParams.get("q") ?? "");
   if (id && !UUID.test(id)) return h.jsonError("id không hợp lệ", 400);
   if (head === "print-templates" && !sub) {
     if (!id && method === "GET") return printTpl.listTemplates(session);
@@ -354,7 +355,6 @@ async function route(req: NextRequest, path: string[]): Promise<NextResponse> {
 
   // Studio 3D (server/studios.ts).
   if (head === "studios" && !id && method === "GET" && req.nextUrl.searchParams.get("full") === "1") return studios.listStudioSummaries(session);
-  if (head === "studios" && id === "find" && !sub && method === "GET") return studios.findStudio(session, req.nextUrl.searchParams.get("q") ?? "");
   if (head === "studios" && !id && method === "GET") return studios.listStudios(session, req.nextUrl.searchParams.get("base"));
   if (head === "studios" && !id && method === "POST") return studios.createStudio(session, await readJson<unknown>(req));
   if (head === "studios" && id && UUID.test(id)) {

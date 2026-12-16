@@ -8,8 +8,8 @@
 
 import { useEffect, useRef, useState } from "react";
 
-/** Seconds per frame for quality «depth» (Cycles + focus + mist) — measured 16/12/2026 on next-pc-02: 96 frames 960 px = 423 s (24 samples, persistent data). */
-const DEPTH_SPF = 5;
+/** Seconds per frame for quality «depth» (Cycles + focus + mist) — measured 16/12/2026 on next-pc-02: flat wall 4.4 s/frame, Studio — sofa (truck, f/0.7, fog) 781 s / 96 = 8.1 s → the busier one. */
+const DEPTH_SPF = 8;
 import { Clapperboard, Loader2, Play, Square } from "lucide-react";
 import type { CtRenderJob, CtStudioShot } from "../../types/studio";
 import { studioApi } from "../../lib/studio-api";

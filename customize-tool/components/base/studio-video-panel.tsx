@@ -7,6 +7,9 @@
  */
 
 import { useEffect, useRef, useState } from "react";
+
+/** Seconds per frame for quality «depth» (Cycles + focus + mist) — estimate until measured on next-pc-02. */
+const DEPTH_SPF = 6;
 import { Clapperboard, Loader2, Play, Square } from "lucide-react";
 import type { CtRenderJob, CtStudioShot } from "../../types/studio";
 import { studioApi } from "../../lib/studio-api";
@@ -24,6 +27,7 @@ export function StudioVideoPanel({ studioId, shots, products, viewer }: { studio
   const [seconds, setSeconds] = useState(4);
   const [fps, setFps] = useState(24);
   const [productId, setProductId] = useState("");
+  const [quality, setQuality] = useState<"fast" | "depth">("fast");
   const [info, setInfo] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [playing, setPlaying] = useState(false);
@@ -118,6 +122,7 @@ export function StudioVideoPanel({ studioId, shots, products, viewer }: { studio
           {playing ? <Square className="mr-1 h-3.5 w-3.5" /> : <Play className="mr-1 h-3.5 w-3.5" />} {playing ? "Dừng" : "Xem thử trên cảnh 3D"}
         </CtButton>
         <CtSelect<string> value={productId || "__white"} onChange={(v) => setProductId(v === "__white" ? "" : v)} options={[{ value: "__white", label: "Chăn trắng (không design)" }, ...products.map((p) => ({ value: p.id, label: p.name }))]} ariaLabel="Design trên chăn" />
+        <CtSelect<string> value={quality} onChange={(v) => setQuality(v as "fast" | "depth")} options={[{ value: "fast", label: "Nhanh (EEVEE)" }, { value: "depth", label: "Chiều sâu (Cycles, chậm)" }]} ariaLabel="Chất lượng video" />
         <CtButton
           size="sm"
           variant="primary"
@@ -125,7 +130,7 @@ export function StudioVideoPanel({ studioId, shots, products, viewer }: { studio
           onClick={async () => {
             setError(null);
             try {
-              setJob(await studioApi.renderMove(studioId, { ...body(), ...(productId ? { product_id: productId } : {}) }));
+              setJob(await studioApi.renderMove(studioId, { ...body(), quality, ...(productId ? { product_id: productId } : {}) }));
             } catch (e) {
               setError((e as Error).message);
             }
@@ -133,7 +138,7 @@ export function StudioVideoPanel({ studioId, shots, products, viewer }: { studio
         >
           {job && !done ? <Loader2 className="mr-1 h-3.5 w-3.5 animate-spin" /> : <Clapperboard className="mr-1 h-3.5 w-3.5" />} Quay video
         </CtButton>
-        <span className="text-muted-foreground">{frames} khung · máy dựng khoảng {Math.ceil((frames * 1 + 60) / 60)} phút</span>
+        <span className="text-muted-foreground">{frames} khung · máy dựng khoảng {Math.ceil((frames * (quality === "depth" ? DEPTH_SPF : 1) + 60) / 60)} phút</span>
       </div>
       {info && <p className="text-muted-foreground">{info}</p>}
       {job && !done && <p className="text-muted-foreground">{job.status === "pending" ? "Đang chờ máy dựng…" : "Máy dựng đang quay…"}</p>}

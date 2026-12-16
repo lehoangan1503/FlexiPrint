@@ -39,7 +39,7 @@ export const studioApi = {
   mockup: (studioId: string, shotId: string, body: { product_id?: string; design_data?: string; relight: boolean; trial?: boolean; prompt?: string }) =>
     call<{ job: CtRenderJob }>(`studios/${studioId}/shots/${shotId}/mockup`, json("POST", body)).then((r) => r.job),
   planMove: (studioId: string, body: MoveBody) => call<{ plan: MovePlan; label: string; aspect: number; frames: MoveCam[] }>(`studios/${studioId}/moves/plan`, json("POST", body)),
-  renderMove: (studioId: string, body: MoveBody & { product_id?: string; resolution?: number }) =>
+  renderMove: (studioId: string, body: MoveBody & { product_id?: string; resolution?: number; quality?: "fast" | "depth" }) =>
     call<{ job: CtRenderJob }>(`studios/${studioId}/moves/render`, json("POST", body)).then((r) => r.job),
   job: (id: string) => call<{ job: CtRenderJob }>(`render-jobs/${id}`).then((r) => r.job),
   productJobs: (productId: string) => call<{ jobs: CtRenderJob[] }>(`render-jobs?product=${productId}`).then((r) => r.jobs),

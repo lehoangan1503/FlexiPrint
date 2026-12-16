@@ -86,6 +86,8 @@ async function videoInput(s: CtSession, p: Planned, b: Record<string, unknown>):
   if (!p.studio.blend_url) return jsonError(`Studio «${p.studio.name}» chưa dựng cảnh 3D — bấm Dựng cảnh 3D trước`, 409);
   const studioId = p.studio.id;
   const resolution = Math.min(1920, Math.max(480, Number(b.resolution) || 960));
+  // quality "depth": Cycles + shallow focus on the target + thin mist (video_bl.py); "fast" (default) = EEVEE.
+  const deep = b.quality === "depth";
 
   let design: string | null = null;
   let productName: string | null = null;
@@ -116,8 +118,10 @@ async function videoInput(s: CtSession, p: Planned, b: Record<string, unknown>):
     plan: p.plan,
     aspect: p.aspect,
     resolution,
-    engine: "EEVEE",
-    samples: 32,
+    engine: deep ? "CYCLES" : "EEVEE",
+    samples: deep ? 48 : 32,
+    quality: deep ? "depth" : "fast",
+    depth: deep ? { fstop: 2.0, fog: 0.02 } : null,
     design,
     product_id: productId || null,
     product_name: productName,
@@ -173,7 +177,7 @@ export async function makeStudioVideo(s: CtSession, raw: unknown): Promise<NextR
     const p = await planOf(s, sid, { ...sc, from_shot: shot.id, to_shot: undefined, seconds, fps, kind: sc.kind ?? (sc.text ? undefined : "push_in") });
     if (p instanceof NextResponse) return jsonError(`Cảnh ${i + 1}: ${((await p.json()) as { error?: string }).error ?? "lỗi"}`, p.status);
     aspect ||= p.aspect;
-    const inp = await videoInput(s, p, { product_id: b.product_id, resolution });
+    const inp = await videoInput(s, p, { product_id: b.product_id, resolution, quality: b.quality });
     if (inp instanceof NextResponse) return jsonError(`Cảnh ${i + 1}: ${((await inp.json()) as { error?: string }).error ?? "lỗi"}`, inp.status);
     parts.push({ ...inp, label: `${p.studio.name} · ${shot.name} · ${MOVE_KINDS.find((m) => m.kind === p.plan.kind)!.label} ${p.plan.seconds}s` });
   }

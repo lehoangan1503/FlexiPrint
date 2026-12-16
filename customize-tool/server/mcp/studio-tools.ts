@@ -306,7 +306,7 @@ export const CT_MCP_STUDIO_TOOLS: CtMcpTool[] = [
   {
     name: "render_camera_move",
     description:
-      "Film a camera move (same arguments as plan_camera_move) on the render machine: EEVEE on the studio's .blend, mp4 H.264. product_id: that product's design on the blanket (else white). resolution: long side px 480\u20131920 (960 default). Time \u2248 0.6\u20131.5 s per frame + ~1 min to open the scene (4 s at 24 fps \u2248 2\u20133 min). One video per studio at a time. Answers the job: wait_render_job \u2192 result.files.video (mp4) and files.poster.",
+      "Film a camera move (same arguments as plan_camera_move) on the render machine: EEVEE on the studio's .blend, mp4 H.264. product_id: that product's design on the blanket (else white). resolution: long side px 480\u20131920 (960 default). Time \u2248 0.6\u20131.5 s per frame + ~1 min to open the scene (4 s at 24 fps \u2248 2\u20133 min). quality \"depth\" = Cycles + shallow focus + thin mist (slower, see guide). One video per studio at a time. Answers the job: wait_render_job \u2192 result.files.video (mp4) and files.poster.",
     inputSchema: {
       type: "object",
       properties: {
@@ -315,6 +315,7 @@ export const CT_MCP_STUDIO_TOOLS: CtMcpTool[] = [
         ...MOVE_ARGS,
         product_id: { type: "string", description: "Optional: the product whose design goes on the blanket." },
         resolution: { type: "number", description: "Long side px 480–1920, default 960." },
+        quality: { type: "string", description: "fast (default: EEVEE) | depth (Cycles + shallow focus on the target + thin mist — more depth, slower, see guide)." },
       },
       required: ["studio_id", "from_shot"],
     },
@@ -507,7 +508,7 @@ export const CT_MCP_STUDIO_TOOLS: CtMcpTool[] = [
   },
   {
     name: "make_studio_video",
-    description: "One mp4 from several camera moves, possibly of different studios, joined with soft cross-fades (xfade seconds, 0.4 default; 0 = hard cut). Each scene: {studio_id (id / S7 / name), shot (shot id or its name, fuzzy), kind or text (as plan_camera_move; default push_in), seconds (default 3, longer than xfade), amount?}. product_id: that product's design on every scene's print face. Every scene uses the first scene's frame shape. Time ≈ the sum of render_camera_move per scene. Answers the job (kind montage): wait_render_job → result.files.video, files.poster.",
+    description: "One mp4 from several camera moves, possibly of different studios, joined with soft cross-fades (xfade seconds, 0.4 default; 0 = hard cut). Each scene: {studio_id (id / S7 / name), shot (shot id or its name, fuzzy), kind or text (as plan_camera_move; default push_in), seconds (default 3, longer than xfade), amount?}. product_id: that product's design on every scene's print face. Every scene uses the first scene's frame shape. quality as render_camera_move (applies to every scene). Time ≈ the sum of render_camera_move per scene. Answers the job (kind montage): wait_render_job → result.files.video, files.poster.",
     inputSchema: {
       type: "object",
       properties: {
@@ -517,6 +518,7 @@ export const CT_MCP_STUDIO_TOOLS: CtMcpTool[] = [
         xfade: { type: "number", description: "Cross-fade seconds 0–2, default 0.4." },
         fps: { type: "number", description: "24 (default) or 30." },
         resolution: { type: "number", description: "Long side px 480–1920, default 960." },
+        quality: { type: "string", description: "fast (default: EEVEE) | depth (Cycles + shallow focus on the target + thin mist — more depth, slower, see guide)." },
       },
       required: ["scenes"],
     },

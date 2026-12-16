@@ -76,6 +76,41 @@ else:
     sc.render.engine = "CYCLES"
     sc.cycles.samples = int(spec.get("samples", 64))
     sc.cycles.use_denoising = True
+    # GPU when the card answers (OptiX → CUDA), else CPU.
+    try:
+        cp = bpy.context.preferences.addons["cycles"].preferences
+        for dt in ("OPTIX", "CUDA"):
+            try:
+                cp.compute_device_type = dt
+                cp.get_devices()
+                if any(d.type == dt for d in cp.devices):
+                    for d in cp.devices:
+                        d.use = d.type == dt
+                    sc.cycles.device = "GPU"
+                    break
+            except Exception:
+                pass
+    except Exception as e:
+        print("VIDEO_GPU_FAIL", e, flush=True)
+
+# quality "depth": shallow focus on the move's target + a thin mist through the room (applied here, the .blend is untouched).
+depth = spec.get("depth") or None
+if depth:
+    w = sc.world or bpy.data.worlds.new("World")
+    sc.world = w
+    w.use_nodes = True
+    nt = w.node_tree
+    outn = next((n for n in nt.nodes if n.type == "OUTPUT_WORLD"), None) or nt.nodes.new("ShaderNodeOutputWorld")
+    vol = nt.nodes.new("ShaderNodeVolumePrincipled")
+    vol.inputs["Density"].default_value = float(depth.get("fog", 0.02))
+    vol.inputs["Color"].default_value = (0.92, 0.94, 1.0, 1.0)
+    if "Anisotropy" in vol.inputs:
+        vol.inputs["Anisotropy"].default_value = 0.3
+    nt.links.new(vol.outputs["Volume"], outn.inputs["Volume"])
+    if sc.render.engine == "CYCLES":
+        sc.cycles.volume_step_rate = 4.0
+        sc.cycles.volume_bounces = 0
+    print("VIDEO_DEPTH fog", vol.inputs["Density"].default_value, "fstop", depth.get("fstop", 2.0), flush=True)
 
 bpy.ops.object.camera_add(location=(0, 0, 0))
 cam = bpy.context.object
@@ -92,6 +127,11 @@ for i, f in enumerate(frames, start=1):
     cam.keyframe_insert("location", frame=i)
     cam.keyframe_insert("rotation_quaternion", frame=i)
     cam.data.keyframe_insert("lens", frame=i)
+    if depth:
+        cam.data.dof.use_dof = True
+        cam.data.dof.aperture_fstop = float(depth.get("fstop", 2.0))
+        cam.data.dof.focus_distance = max(0.1, (t - p).length)
+        cam.data.dof.keyframe_insert("focus_distance", frame=i)
 
 sc.render.image_settings.file_format = "PNG"
 sc.render.image_settings.color_mode = "RGB"

@@ -146,7 +146,9 @@ flexiprint_save_files (urls → a folder).
   24 fps default; ~1 s a frame, so keep clips short: 3–6 s). Kinds: push_in, pull_out, pan, orbit, truck («đi ngang /
   trượt máy ngang», amount metres, + left − right), crane_up, crane_down, between (from_shot → to_shot).
   Several moves → ONE mp4: make_studio_video {scenes: [{studio_id, shot (name ok), kind|text, seconds}], product_id?,
-  xfade? (0.4 s soft cross-fade)} → job kind montage. Web: Studio 3D → "Video" → Xem thử (preview in the 3D viewer) → Quay video.
+  xfade? (0.4 s soft cross-fade)} → job kind montage. quality "depth" on either (or «Chiều sâu» on the web) = Cycles,
+  shallow focus on the move's target + thin room mist: more depth, much slower than the EEVEE default — use for finals.
+  Web: Studio 3D → "Video" → Xem thử (preview in the 3D viewer) → Quay video.
   Camera numbers are BLENDER coordinates (Z up, metres); the viewer converts from glTF (Y up) itself.
   Laying designs, relight and camera moves for video come next (not yet).
 - Versions + files + the studio agent (since 2026-12-15): every build / upload / agent run is a VERSION of the studio

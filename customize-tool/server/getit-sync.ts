@@ -84,9 +84,10 @@ async function pictureBlob(url: string): Promise<{ blob: Blob; ext: string }> {
 }
 
 async function findCard(productId: string): Promise<GetitCard | null> {
-  const c = conf()!;
   const url = cardUrl(productId);
-  const j = await api<{ items: GetitCard[] }>(`/api/objects?tag=${c.tagId}&q=${encodeURIComponent(productId)}&limit=20`);
+  // Search ALL cards, not only GETIT_TAG_ID: users file cards into subfolders (Caridora > Đã chạy ads), and a
+  // folder-only search made a second card in Caridora for each moved one (34 duplicates, 2026-12-16).
+  const j = await api<{ items: GetitCard[] }>(`/api/objects?tag=_all&q=${encodeURIComponent(productId)}&limit=20`);
   return j.items.find((o) => o.url === url) ?? null;
 }
 

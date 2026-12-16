@@ -111,7 +111,7 @@ async function videoInput(s: CtSession, p: Planned, b: Record<string, unknown>):
     productName = product.name;
   }
   return {
-    studio: { id: p.studio.id, name: p.studio.name, blend_url: p.studio.blend_url, print_material: p.studio.print_material ?? "front" },
+    studio: { id: p.studio.id, name: p.studio.name, blend_url: p.studio.blend_url, print_material: p.studio.print_material ?? "front", print_object: p.studio.print_object ?? "blanket" },
     from_shot: p.from.id,
     to_shot: p.to?.id ?? null,
     from_name: p.from.name,
@@ -119,9 +119,9 @@ async function videoInput(s: CtSession, p: Planned, b: Record<string, unknown>):
     aspect: p.aspect,
     resolution,
     engine: deep ? "CYCLES" : "EEVEE",
-    samples: deep ? 48 : 32,
+    samples: deep ? 24 : 32,
     quality: deep ? "depth" : "fast",
-    depth: deep ? { fstop: 2.0, fog: 0.02 } : null,
+    depth: deep ? { fstop: 1.8, fog: 0.012, anisotropy: 0.55 } : null,
     design,
     product_id: productId || null,
     product_name: productName,

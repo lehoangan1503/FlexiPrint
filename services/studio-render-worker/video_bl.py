@@ -93,24 +93,45 @@ else:
     except Exception as e:
         print("VIDEO_GPU_FAIL", e, flush=True)
 
-# quality "depth": shallow focus on the move's target + a thin mist through the room (applied here, the .blend is untouched).
+# quality "depth" (numbers measured in blender_mockup 16/12/2026): shallow focus on the PRINT object's centre + a thin
+# neutral mist in a box around the room that casts no shadow. Applied here only — the .blend, templates, stills unchanged.
 depth = spec.get("depth") or None
+focus_pt = None
 if depth:
-    w = sc.world or bpy.data.worlds.new("World")
-    sc.world = w
-    w.use_nodes = True
-    nt = w.node_tree
-    outn = next((n for n in nt.nodes if n.type == "OUTPUT_WORLD"), None) or nt.nodes.new("ShaderNodeOutputWorld")
-    vol = nt.nodes.new("ShaderNodeVolumePrincipled")
-    vol.inputs["Density"].default_value = float(depth.get("fog", 0.02))
-    vol.inputs["Color"].default_value = (0.92, 0.94, 1.0, 1.0)
-    if "Anisotropy" in vol.inputs:
-        vol.inputs["Anisotropy"].default_value = 0.3
-    nt.links.new(vol.outputs["Volume"], outn.inputs["Volume"])
     if sc.render.engine == "CYCLES":
-        sc.cycles.volume_step_rate = 4.0
+        sc.render.use_persistent_data = True
+    pm_name = opt.get("--print-material", "front")
+    po = bpy.data.objects.get(opt.get("--print-object", "blanket"))
+    if not po or po.type != "MESH":
+        po = next((o for o in sc.objects if o.type == "MESH" and o.material_slots and o.material_slots[0].material
+                   and o.material_slots[0].material.name == pm_name), None)
+    if po:
+        focus_pt = sum((po.matrix_world @ Vector(c) for c in po.bound_box), Vector()) / 8
+    print("VIDEO_FOCUS", po.name if po else None, tuple(round(v, 3) for v in focus_pt) if focus_pt else None, flush=True)
+    pts = [o.matrix_world @ Vector(c) for o in sc.objects if o.type == "MESH" and o.visible_get() for c in o.bound_box]
+    lo = Vector((min(q.x for q in pts), min(q.y for q in pts), min(q.z for q in pts))) - Vector((1, 1, 1))
+    hi = Vector((max(q.x for q in pts), max(q.y for q in pts), max(q.z for q in pts))) + Vector((1, 1, 1))
+    bpy.ops.mesh.primitive_cube_add(location=(lo + hi) / 2)
+    fog = bpy.context.object
+    fog.name = "FOG_video"
+    fog.scale = (hi - lo) / 2
+    fm = bpy.data.materials.new("FOG_video")
+    fm.use_nodes = True
+    nt = fm.node_tree
+    for n in list(nt.nodes):
+        if n.type != "OUTPUT_MATERIAL":
+            nt.nodes.remove(n)
+    outn = next(n for n in nt.nodes if n.type == "OUTPUT_MATERIAL")
+    vol = nt.nodes.new("ShaderNodeVolumePrincipled")
+    vol.inputs["Density"].default_value = float(depth.get("fog", 0.012))
+    vol.inputs["Color"].default_value = (1.0, 1.0, 1.0, 1.0)
+    vol.inputs["Anisotropy"].default_value = float(depth.get("anisotropy", 0.55))
+    nt.links.new(vol.outputs["Volume"], outn.inputs["Volume"])
+    fog.data.materials.append(fm)
+    fog.visible_shadow = False
+    if sc.render.engine == "CYCLES":
         sc.cycles.volume_bounces = 0
-    print("VIDEO_DEPTH fog", vol.inputs["Density"].default_value, "fstop", depth.get("fstop", 2.0), flush=True)
+    print("VIDEO_DEPTH fog", vol.inputs["Density"].default_value, "fstop", depth.get("fstop", 1.8), flush=True)
 
 bpy.ops.object.camera_add(location=(0, 0, 0))
 cam = bpy.context.object
@@ -129,8 +150,8 @@ for i, f in enumerate(frames, start=1):
     cam.data.keyframe_insert("lens", frame=i)
     if depth:
         cam.data.dof.use_dof = True
-        cam.data.dof.aperture_fstop = float(depth.get("fstop", 2.0))
-        cam.data.dof.focus_distance = max(0.1, (t - p).length)
+        cam.data.dof.aperture_fstop = float(depth.get("fstop", 1.8))
+        cam.data.dof.focus_distance = max(0.1, ((focus_pt or t) - p).length)
         cam.data.dof.keyframe_insert("focus_distance", frame=i)
 
 sc.render.image_settings.file_format = "PNG"

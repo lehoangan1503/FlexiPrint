@@ -406,7 +406,7 @@ async function filmMove(job, inp, dir, setStop) {
   const spec = join(dir, "moves.json");
   const fps = Number(inp.plan?.fps ?? 24);
   await writeFile(spec, JSON.stringify({ fps, aspect: inp.aspect ?? 0.8, resolution: inp.resolution ?? 960, engine: inp.engine ?? "EEVEE", samples: inp.samples ?? 32, depth: inp.depth ?? null, frames: inp.frames }));
-  const args = [blend, "-P", join(HERE, "video_bl.py"), "--", spec, join(dir, "fr"), "--assets", join(SCRIPTS, "..", "assets"), "--print-material", inp.studio.print_material ?? "front"];
+  const args = [blend, "-P", join(HERE, "video_bl.py"), "--", spec, join(dir, "fr"), "--assets", join(SCRIPTS, "..", "assets"), "--print-material", inp.studio.print_material ?? "front", "--print-object", inp.studio.print_object ?? "blanket"];
   if (inp.design) {
     await download(inp.design, join(dir, "design.png"));
     args.push("--design", join(dir, "design.png"));

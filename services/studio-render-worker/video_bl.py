@@ -109,8 +109,12 @@ if depth:
         focus_pt = sum((po.matrix_world @ Vector(c) for c in po.bound_box), Vector()) / 8
     print("VIDEO_FOCUS", po.name if po else None, tuple(round(v, 3) for v in focus_pt) if focus_pt else None, flush=True)
     pts = [o.matrix_world @ Vector(c) for o in sc.objects if o.type == "MESH" and o.visible_get() for c in o.bound_box]
-    lo = Vector((min(q.x for q in pts), min(q.y for q in pts), min(q.z for q in pts))) - Vector((1, 1, 1))
-    hi = Vector((max(q.x for q in pts), max(q.y for q in pts), max(q.z for q in pts))) + Vector((1, 1, 1))
+    pts += [Vector(f["position"]) for f in spec["frames"]]
+    # 0.3 m past the set on every side (below the floor, above the ceiling too): a fog face lying on the floor/ceiling
+    # gives a black band at the frame bottom and a warped ceiling (seen on the bed and rack studios).
+    m = Vector((0.3, 0.3, 0.3))
+    lo = Vector((min(q.x for q in pts), min(q.y for q in pts), min(q.z for q in pts))) - m
+    hi = Vector((max(q.x for q in pts), max(q.y for q in pts), max(q.z for q in pts))) + m
     bpy.ops.mesh.primitive_cube_add(location=(lo + hi) / 2)
     fog = bpy.context.object
     fog.name = "FOG_video"
@@ -131,7 +135,7 @@ if depth:
     fog.visible_shadow = False
     if sc.render.engine == "CYCLES":
         sc.cycles.volume_bounces = 0
-    print("VIDEO_DEPTH fog", vol.inputs["Density"].default_value, "fstop", depth.get("fstop", 1.8), flush=True)
+    print("VIDEO_DEPTH fog", vol.inputs["Density"].default_value, "fstop", depth.get("fstop", 0.7), flush=True)
 
 bpy.ops.object.camera_add(location=(0, 0, 0))
 cam = bpy.context.object
@@ -140,6 +144,7 @@ cam.data.sensor_width = 36
 cam.data.sensor_fit = "AUTO"
 cam.rotation_mode = "QUATERNION"
 sc.camera = cam
+focus_d = []
 for i, f in enumerate(frames, start=1):
     p, t = Vector(f["position"]), Vector(f["target"])
     cam.location = p
@@ -150,9 +155,16 @@ for i, f in enumerate(frames, start=1):
     cam.data.keyframe_insert("lens", frame=i)
     if depth:
         cam.data.dof.use_dof = True
-        cam.data.dof.aperture_fstop = float(depth.get("fstop", 1.8))
+        cam.data.dof.aperture_fstop = float(depth.get("fstop", 0.7))
         cam.data.dof.focus_distance = max(0.1, ((focus_pt or t) - p).length)
         cam.data.dof.keyframe_insert("focus_distance", frame=i)
+        if i == 1 or i == len(frames):
+            focus_d.append(round(cam.data.dof.focus_distance, 3))
+if depth:
+    # Read back by worker.mjs into the job result (focus.object, focus.first, focus.last).
+    json.dump({"object": po.name if po else None, "on": "print_object" if focus_pt else "target", "fstop": cam.data.dof.aperture_fstop,
+               "first": focus_d[0] if focus_d else None, "last": focus_d[-1] if focus_d else None, "fog_box": [list(map(lambda v: round(v, 2), lo)), list(map(lambda v: round(v, 2), hi))]},
+              open(os.path.join(out, "focus.json"), "w", encoding="utf-8"))
 
 sc.render.image_settings.file_format = "PNG"
 sc.render.image_settings.color_mode = "RGB"

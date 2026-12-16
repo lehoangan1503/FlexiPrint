@@ -121,7 +121,7 @@ async function videoInput(s: CtSession, p: Planned, b: Record<string, unknown>):
     engine: deep ? "CYCLES" : "EEVEE",
     samples: deep ? 24 : 32,
     quality: deep ? "depth" : "fast",
-    depth: deep ? { fstop: 1.8, fog: 0.012, anisotropy: 0.55 } : null,
+    depth: deep ? { fstop: 0.7, fog: 0.012, anisotropy: 0.55 } : null,
     design,
     product_id: productId || null,
     product_name: productName,

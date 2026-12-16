@@ -428,14 +428,16 @@ async function filmMove(job, inp, dir, setStop) {
   if (code !== 0 || !existsSync(mp4)) throw Object.assign(new Error(`ffmpeg lỗi: ${ffErr.slice(-400)}`), { log: tail });
   const mid = String(Math.ceil(inp.frames.length / 2)).padStart(4, "0");
   const timing = tail.split("\n").find((l) => l.startsWith("VIDEO_DONE")) ?? "";
-  return { mp4, poster: join(dir, "fr", `f_${mid}.png`), fps, timing, tail };
+  const fj = join(dir, "fr", "focus.json");
+  const focus = existsSync(fj) ? JSON.parse(await readFile(fj, "utf8")) : null;
+  return { mp4, poster: join(dir, "fr", `f_${mid}.png`), fps, timing, tail, focus };
 }
 
 async function runVideo(job, dir, setStop) {
   const inp = job.input;
   const r = await filmMove(job, inp, dir, setStop);
   const files = { video: await upload(job.id, r.mp4, "video.mp4"), poster: await upload(job.id, r.poster, "poster.png") };
-  return { result: { files, frames: inp.frames.length, fps: r.fps, render: r.timing }, log: r.tail.slice(-3000) };
+  return { result: { files, frames: inp.frames.length, fps: r.fps, render: r.timing, ...(r.focus ? { focus: r.focus } : {}) }, log: r.tail.slice(-3000) };
 }
 
 /**

@@ -147,7 +147,7 @@ flexiprint_save_files (urls → a folder).
   trượt máy ngang», amount metres, + left − right), crane_up, crane_down, between (from_shot → to_shot).
   Several moves → ONE mp4: make_studio_video {scenes: [{studio_id, shot (name ok), kind|text, seconds}], product_id?,
   xfade? (0.4 s soft cross-fade)} → job kind montage. quality "depth" on either (or «Chiều sâu» on the web) = Cycles,
-  f/1.8 focus on the print object + thin neutral mist: more depth, ~4.4 s a frame at 960 px (EEVEE ~0.6 s) — a 4 s clip ≈ 7 min; use for finals.
+  f/0.7 focus on the print object + thin neutral mist: more depth, ~4.4 s a frame at 960 px (EEVEE ~0.6 s) — a 4 s clip ≈ 7 min; use for finals.
   Web: Studio 3D → "Video" → Xem thử (preview in the 3D viewer) → Quay video.
   Camera numbers are BLENDER coordinates (Z up, metres); the viewer converts from glTF (Y up) itself.
   Laying designs, relight and camera moves for video come next (not yet).

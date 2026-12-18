@@ -31,6 +31,7 @@ import { isAdmin } from "./ai-styles";
 import { fetchImage } from "./char/files";
 import { insertAssetAs } from "./handlers";
 import { drawImage } from "./pack-images";
+import { pasteFaceV2 } from "./studio-paste";
 import { ctRemove, ctUpload } from "./storage";
 import { ctServiceClient, type CtSession } from "./supabase";
 
@@ -169,8 +170,7 @@ export async function finishApply(db: Db, job: CtRenderJob, image: string): Prom
 }
 
 /**
- * gpt-image redraws the Blender picture as a photo; the Blender print face goes back over it (way B): face × the
- * ratio of the two pictures' broad light (Gaussian σ = long side / 120, kept in 0.5–1.2), soft 1 px edge.
+ * gpt-image redraws the Blender picture as a photo; the Blender print face goes back over it (pasteFace, v2).
  */
 export async function relight(blender: Buffer, uvPng: Buffer, aspect: number, prompt = RELIGHT_PROMPT): Promise<{ picture: Buffer; rawUrl: string }> {
   const ratio = `${Math.round(aspect * 1000)}:1000`;
@@ -181,34 +181,12 @@ export async function relight(blender: Buffer, uvPng: Buffer, aspect: number, pr
 }
 
 /**
- * The paste-back alone (no GPT): the Blender print face over the GPT picture, carrying the GPT picture's broad light.
- * Used by relight() and by repasteRelight() (pictures made before the 2026-12-18 mask fix, from the kept relight_raw).
+ * The paste-back alone (no GPT): the Blender print face over the GPT picture — v2 since 2026-12-18 (studio-paste.ts):
+ * face moved onto where GPT drew the blanket, GPT's broad light + fabric texture carried across, GPT's hem kept.
+ * Used by relight() and by repasteRelight() (from the kept relight_raw).
  */
 export async function pasteFace(blender: Buffer, gptPicture: Buffer, uvPng: Buffer): Promise<Buffer> {
-  const meta = await sharp(blender).metadata();
-  const W = meta.width ?? 960;
-  const H = meta.height ?? 1200;
-  const rgb = (buf: Buffer) => sharp(buf).resize(W, H, { fit: "fill", kernel: "lanczos3" }).removeAlpha().toColourspace("srgb").raw().toBuffer();
-  const [g, bl] = await Promise.all([rgb(gptPicture), rgb(blender)]);
-  const sigma = Math.max(W, H) / 120;
-  const blur = (buf: Buffer) => sharp(buf, { raw: { width: W, height: H, channels: 3 } }).blur(sigma).raw().toBuffer();
-  const [gg, bb] = await Promise.all([blur(g), blur(bl)]);
-  const face = await sharp(uvPng).resize(W, H, { fit: "fill", kernel: "nearest" }).extractChannel(2).raw({ depth: "uchar" }).toBuffer();
-  for (let i = 0; i < face.length; i++) face[i] = face[i] > 127 ? 255 : 0;
-  // sharp's blur hands a 1-channel raw back as 3 channels (sRGB); reading that as 1 channel interlaces the mask
-  // into horizontal stripes over the whole picture (2026-12-18). Take one channel back explicitly.
-  const soft = await sharp(face, { raw: { width: W, height: H, channels: 1 } }).blur(1).extractChannel(0).raw({ depth: "uchar" }).toBuffer();
-  if (soft.length !== W * H) throw new Error(`print face mask ${soft.length} bytes, expected ${W * H}`);
-  const out = Buffer.alloc(W * H * 3);
-  for (let p = 0; p < W * H; p++) {
-    const m = soft[p] / 255;
-    for (let c = 0; c < 3; c++) {
-      const i = p * 3 + c;
-      const r = Math.min(1.2, Math.max(0.5, (gg[i] + 1) / (bb[i] + 1)));
-      out[i] = Math.max(0, Math.min(255, Math.round(g[i] * (1 - m) + bl[i] * r * m)));
-    }
-  }
-  return sharp(out, { raw: { width: W, height: H, channels: 3 } }).jpeg({ quality: 92 }).toBuffer();
+  return pasteFaceV2(blender, gptPicture, uvPng);
 }
 
 async function trialJob(s: CtSession, id: string): Promise<{ job: CtRenderJob; product: CtProduct | null } | NextResponse> {

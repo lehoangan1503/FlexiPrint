@@ -277,7 +277,7 @@ export const CT_MCP_STUDIO_TOOLS: CtMcpTool[] = [
   },
   {
     name: "studio_repaste_relight",
-    description: "Paste the print face again over a Studio 3D try's kept GPT picture (result.relight_raw) — NO GPT call, free, a few seconds, answers when done. For relit pictures made before 2026-12-18 (horizontal stripes from a mask bug). The new picture replaces result.relight_url; product mockups made from the old one (non-trial job, or adopted) get the new file in place. Answers {relight_url, old_url, mockups_updated}. 409 when the job has no relight_raw (then studio_relight_again).",
+    description: "Paste the print face again over a Studio 3D try's kept GPT picture (result.relight_raw) — NO GPT call, free, a few seconds, answers when done. For relit pictures made before 2026-12-18 (horizontal stripes from a mask bug, or the older flat paste without GPT's fabric texture). The new picture replaces result.relight_url; product mockups made from the old one (non-trial job, or adopted) get the new file in place. Answers {relight_url, old_url, mockups_updated}. 409 when the job has no relight_raw (then studio_relight_again).",
     inputSchema: { type: "object", properties: { ...OPT_TASK_ARG, job_id: { type: "string", description: "The apply job (list_render_jobs {product_id})." } }, required: ["job_id"] },
     callers: ["agent", "user"],
     run: async (ctx, args) => json(await answer(await (await import("../studio-mockups")).repasteRelight(await session(ctx, args), idOf(args, "job_id")))),

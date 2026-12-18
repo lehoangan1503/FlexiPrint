@@ -34,7 +34,7 @@ import { Step, StudioTrials, type MockupWay } from "./studio-trials";
 const WAYS: Array<{ id: MockupWay; title: string; what: string; cost: string }> = [
   { id: "ai", title: "Từ prompt (AI vẽ cả ảnh)", what: "AI dựng bối cảnh theo câu mô tả, đặt sản phẩm vào. Đẹp, đa dạng nhưng hình in có thể bị vẽ lại.", cost: "~1–2 phút/ảnh · 1 lượt AI/ảnh" },
   { id: "3d", title: "Từ 3D (Blender, giữ design nguyên)", what: "Dán design lên phòng 3D dựng sẵn, góc máy chọn trước. Hình in đúng 100%, ánh sáng hơi giả.", cost: "~35 giây/góc · miễn phí" },
-  { id: "mix", title: "Trộn 3D + AI", what: "Dựng 3D rồi AI làm lại ánh sáng cho giống ảnh chụp, dán đè lại mặt in nên design vẫn giữ nguyên.", cost: "~75 giây/góc · 1 lượt ảnh GPT/góc" },
+  { id: "mix", title: "Trộn 3D + AI", what: "Dựng 3D (Blender) có design, rồi AI vẽ lại cả ảnh đó cho giống ảnh chụp thật: ánh sáng, chất vải. Giữ góc máy và bố cục của 3D; design do AI vẽ lại nên có thể lệch rất ít.", cost: "~75 giây/góc · 1 lượt ảnh GPT/góc" },
 ];
 import { effectivePicks, orderMockups, pickedMockups, type CtMockupPicks } from "../../lib/deploy-media";
 import { normalizeProductConfig } from "../../lib/design";

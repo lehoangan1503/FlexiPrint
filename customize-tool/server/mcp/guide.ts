@@ -136,6 +136,8 @@ flexiprint_save_files (urls → a folder).
   relight: true, prompt?} → Blender + GPT pictures on the job only; studio_relight_again {job_id, prompt} redoes GPT;
   adopt_studio_trial {job_id, pick: blender|relight} puts one into the product's mockups. Relight prompt levels:
   prompt (this try) → the shot's relight_prompt (update_studio_shot) → system default. Each GPT picture = 1 quota call.
+  Striped relit picture (made before 2026-12-18, mask bug): studio_repaste_relight {job_id} pastes the print face again
+  over the kept GPT picture (relight_raw) — no GPT, free; product mockups made from the old picture are updated in place.
   Shots on a product (since 2026-12-15): get_product_shots {product_id} = base (inherited from the base's studios) +
   pinned; set_product_shots {product_id, shot_ids} pins any ready shot (list_ready_shots) — no base link needed.
   duplicate_studio_shot {studio_id, shot_id, name?} copies a shot (template reused) to keep your own prompt on it.

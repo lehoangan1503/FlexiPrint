@@ -12,6 +12,7 @@
  *   POST studios/:id/shots/:shot/mockup  { product_id | design_data, relight?, trial?, prompt? } → { job }   (MCP studio_mockup)
  *   GET  render-jobs?shot=…|product=…    the jobs; an apply job's result: { files: {image}, mockup, relight, relight_url }
  *   POST render-jobs/:id/relight         { prompt? } GPT again on the same Blender picture (MCP studio_relight_again)
+ *   POST render-jobs/:id/repaste         paste the print face again over the kept GPT picture, no GPT (MCP studio_repaste_relight)
  *   POST render-jobs/:id/adopt           { pick: blender | relight } a trial picture → the product's mockups
  *   POST render-jobs/:id/dismiss         a trial hidden from the product page
  *
@@ -30,7 +31,7 @@ import { isAdmin } from "./ai-styles";
 import { fetchImage } from "./char/files";
 import { insertAssetAs } from "./handlers";
 import { drawImage } from "./pack-images";
-import { ctUpload } from "./storage";
+import { ctRemove, ctUpload } from "./storage";
 import { ctServiceClient, type CtSession } from "./supabase";
 
 const DESIGN_SIDE = 2048;
@@ -172,15 +173,23 @@ export async function finishApply(db: Db, job: CtRenderJob, image: string): Prom
  * ratio of the two pictures' broad light (Gaussian σ = long side / 120, kept in 0.5–1.2), soft 1 px edge.
  */
 export async function relight(blender: Buffer, uvPng: Buffer, aspect: number, prompt = RELIGHT_PROMPT): Promise<{ picture: Buffer; rawUrl: string }> {
-  const meta = await sharp(blender).metadata();
-  const W = meta.width ?? 960;
-  const H = meta.height ?? 1200;
   const ratio = `${Math.round(aspect * 1000)}:1000`;
   const dataUrl = `data:image/png;base64,${blender.toString("base64")}`;
   const gpt = await drawImage(CT_IMAGE_MODEL, prompt || RELIGHT_PROMPT, [dataUrl], ratio);
   const rawUrl = await ctUpload(`studios/relight/${Date.now()}-${Math.random().toString(36).slice(2, 8)}.png`, gpt.data, "image/png");
+  return { picture: await pasteFace(blender, gpt.data, uvPng), rawUrl };
+}
+
+/**
+ * The paste-back alone (no GPT): the Blender print face over the GPT picture, carrying the GPT picture's broad light.
+ * Used by relight() and by repasteRelight() (pictures made before the 2026-12-18 mask fix, from the kept relight_raw).
+ */
+export async function pasteFace(blender: Buffer, gptPicture: Buffer, uvPng: Buffer): Promise<Buffer> {
+  const meta = await sharp(blender).metadata();
+  const W = meta.width ?? 960;
+  const H = meta.height ?? 1200;
   const rgb = (buf: Buffer) => sharp(buf).resize(W, H, { fit: "fill", kernel: "lanczos3" }).removeAlpha().toColourspace("srgb").raw().toBuffer();
-  const [g, bl] = await Promise.all([rgb(gpt.data), rgb(blender)]);
+  const [g, bl] = await Promise.all([rgb(gptPicture), rgb(blender)]);
   const sigma = Math.max(W, H) / 120;
   const blur = (buf: Buffer) => sharp(buf, { raw: { width: W, height: H, channels: 3 } }).blur(sigma).raw().toBuffer();
   const [gg, bb] = await Promise.all([blur(g), blur(bl)]);
@@ -199,7 +208,7 @@ export async function relight(blender: Buffer, uvPng: Buffer, aspect: number, pr
       out[i] = Math.max(0, Math.min(255, Math.round(g[i] * (1 - m) + bl[i] * r * m)));
     }
   }
-  return { picture: await sharp(out, { raw: { width: W, height: H, channels: 3 } }).jpeg({ quality: 92 }).toBuffer(), rawUrl };
+  return sharp(out, { raw: { width: W, height: H, channels: 3 } }).jpeg({ quality: 92 }).toBuffer();
 }
 
 async function trialJob(s: CtSession, id: string): Promise<{ job: CtRenderJob; product: CtProduct | null } | NextResponse> {
@@ -237,6 +246,62 @@ export async function relightAgain(s: CtSession, id: string, raw: unknown): Prom
     }
   })();
   return NextResponse.json({ ok: true, prompt }, { status: 202 });
+}
+
+/**
+ * POST render-jobs/:id/repaste — paste the print face again over the kept GPT picture (result.relight_raw), no GPT call
+ * (chúa thượng 18/12/2026: pictures made before the mask fix 71dd5f9 have horizontal stripes). The new picture replaces
+ * relight_url; a product mockup made from the old one (a non-trial job's asset, or an adopted trial: meta.trial_src)
+ * gets the new file in place — same row, same place in Mockups. A few seconds, answers when done.
+ */
+export async function repasteRelight(s: CtSession, id: string): Promise<NextResponse> {
+  const t = await trialJob(s, id);
+  if (t instanceof NextResponse) return t;
+  const { job } = t;
+  const r = job.result as { mockup?: string; relight?: string | null; relight_url?: string | null; relight_raw?: string | null };
+  const inp = job.input as { product_id?: string | null; trial?: boolean; template?: { uv?: string } };
+  if (r.relight === "running") return jsonError("GPT đang làm ảnh này rồi", 409);
+  if (!r.mockup || !inp.template?.uv) return jsonError("Lần thử chưa có ảnh Blender", 409);
+  if (!r.relight_raw) return jsonError("Lần thử không giữ ảnh GPT gốc (relight_raw) — phải Gen AI lại", 409);
+  const db = ctServiceClient();
+  if (!db) return jsonError("Thiếu service key", 500);
+  let picture: Buffer;
+  try {
+    const [blender, gpt, uv] = await Promise.all([fetchImage(r.mockup), fetchImage(r.relight_raw), fetchImage(inp.template.uv)]);
+    picture = await pasteFace(blender, gpt, uv);
+  } catch (e) {
+    return jsonError(`Dán lại hỏng: ${e instanceof Error ? e.message : e}`, 502);
+  }
+  const old = r.relight_url ?? null;
+  // Product mockups made from the old picture: get the new file in the same row (no duplicate, same order).
+  const rows: { id: string; storage_path: string; meta: Record<string, unknown> | null; url: string }[] = [];
+  if (old && inp.product_id) {
+    const [own, adopted] = await Promise.all([
+      db.from(CT_TABLES.assets).select("id, storage_path, meta, url").eq("product_id", inp.product_id).eq("role", "mockup").eq("url", old),
+      db.from(CT_TABLES.assets).select("id, storage_path, meta, url").eq("product_id", inp.product_id).eq("role", "mockup").eq("meta->>trial_src", old),
+    ]);
+    for (const a of [...(own.data ?? []), ...(adopted.data ?? [])]) if (!rows.some((x) => x.id === a.id)) rows.push(a);
+  }
+  const ownRow = rows.find((a) => a.url === old);
+  let url: string;
+  if (ownRow) {
+    // A non-trial job: relight_url IS the product asset → that asset gets a new file, relight_url follows it.
+    const path = ownRow.storage_path.replace(/\.[a-z]+$/i, "") + `-re${Date.now()}.jpg`;
+    url = await ctUpload(path, picture, "image/jpeg");
+    await db.from(CT_TABLES.assets).update({ url, storage_path: path, mime: "image/jpeg" }).eq("id", ownRow.id);
+    await ctRemove([ownRow.storage_path]);
+  } else {
+    url = await ctUpload(`studios/${job.studio_id}/${job.shot_id}/tests/${id}-repaste-${Date.now()}.jpg`, picture, "image/jpeg");
+  }
+  for (const a of rows) {
+    if (a.id === ownRow?.id) continue;
+    const path = a.storage_path.replace(/\.[a-z]+$/i, "") + `-re${Date.now()}.jpg`;
+    const u = await ctUpload(path, picture, "image/jpeg");
+    await db.from(CT_TABLES.assets).update({ url: u, storage_path: path, mime: "image/jpeg", meta: { ...(a.meta ?? {}), trial_src: url } }).eq("id", a.id);
+    await ctRemove([a.storage_path]);
+  }
+  await patchResult(db, id, { relight: "done", relight_url: url, repasted_at: new Date().toISOString() });
+  return NextResponse.json({ ok: true, relight_url: url, old_url: old, mockups_updated: rows.map((a) => a.id) });
 }
 
 /** POST render-jobs/:id/adopt { pick } — a trial picture becomes the product's mockup (beside the AI ones). */

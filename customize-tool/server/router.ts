@@ -44,7 +44,7 @@
  *   GET studios/:id/versions · POST studios/:id/versions/:n/restore · POST studios/upload (multipart .blend) · POST studios/design
  *   POST studios/:id/redesign — versions + the studio agent (server/studio-versions.ts, migration 051)
  *   POST   studios/:id/shots/:shot/render · GET render-jobs[?shot|product] · GET render-jobs/:id · POST render-jobs/:id/cancel
- *   POST   render-jobs/:id/relight|adopt|dismiss   Studio 3D trials on the product page (server/studio-mockups.ts)
+ *   POST   render-jobs/:id/relight|repaste|adopt|dismiss   Studio 3D trials on the product page (server/studio-mockups.ts)
  *   render-worker/*                     Bearer CT_RENDER_WORKER_TOKEN: claim, jobs/:id/beat|files|done|fail (server/render-jobs.ts)
  *   GET    base-import/catalog?provider=&q=&page= · POST base-import/import · GET/POST base-import/teeinblue
  *   POST   base-import/refresh { baseId }
@@ -401,9 +401,10 @@ async function route(req: NextRequest, path: string[]): Promise<NextResponse> {
     return renderJobs.listRenderJobs(session, sp.get("shot"), sp.get("status"), pr && UUID.test(pr) ? pr : null);
   }
   if (head === "render-jobs" && id && UUID.test(id) && !sub && method === "GET") return renderJobs.getRenderJob(session, id);
-  if (head === "render-jobs" && id && UUID.test(id) && !path[3] && method === "POST" && (sub === "relight" || sub === "adopt" || sub === "dismiss")) {
+  if (head === "render-jobs" && id && UUID.test(id) && !path[3] && method === "POST" && (sub === "relight" || sub === "repaste" || sub === "adopt" || sub === "dismiss")) {
     const m = await import("./studio-mockups");
     if (sub === "relight") return m.relightAgain(session, id, await readJson<unknown>(req));
+    if (sub === "repaste") return m.repasteRelight(session, id);
     if (sub === "adopt") return m.adoptTrial(session, id, await readJson<unknown>(req));
     return m.dismissTrial(session, id);
   }

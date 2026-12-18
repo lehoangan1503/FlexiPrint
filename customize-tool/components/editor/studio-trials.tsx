@@ -21,7 +21,7 @@ import { RELIGHT_PROMPT } from "../../lib/studio-prompts";
 import { CtButton, CtLightbox, CtTextarea, cx } from "../ui";
 
 type Shot = ShotWithStudio;
-type Res = { mockup?: string; relight?: string | null; relight_url?: string | null; adopted_blender?: string; adopted_relight?: string; dismissed?: boolean };
+type Res = { mockup?: string; relight?: string | null; relight_url?: string | null; relight_raw?: string | null; repasted_at?: string; adopted_blender?: string; adopted_relight?: string; dismissed?: boolean };
 type Inp = { trial?: boolean; relight?: boolean; prompt?: string; prompt_level?: string; shot_name?: string };
 
 const LEVEL: Record<string, string> = { system: "prompt mặc định của hệ thống", shot: "prompt riêng của góc", temp: "prompt sửa riêng cho lần thử này" };
@@ -176,6 +176,7 @@ export function StudioTrials({ product, way, scenes = [], onAssets, flash }: { p
     }
   };
   const canGen = ticked.filter((j) => (j.result as Res).mockup && (j.result as Res).relight !== "running");
+  const canPaste = ticked.filter((j) => (j.result as Res).relight_raw && (j.result as Res).relight_url && (j.result as Res).relight !== "running");
   const canAdopt = ticked.filter((j) => {
     const r = j.result as Res;
     return !!(r.relight_url || r.mockup);
@@ -385,6 +386,11 @@ export function StudioTrials({ product, way, scenes = [], onAssets, flash }: { p
               <CtButton size="sm" variant="accent" disabled={!!bulk || !canGen.length} onClick={() => void runBulk("gen", (j) => studioApi.relightAgain(j.id, (j.input as Inp).prompt), `Đã gửi ${canGen.length} lượt Gen AI`)} title="Làm lại ảnh AI cho các ảnh thử đã chọn, mỗi ảnh với prompt nó đang dùng">
                 {bulk === "gen" ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Sparkles className="h-3.5 w-3.5" />} Gen AI cho {canGen.length} góc ({canGen.length} lượt)
               </CtButton>
+              {canPaste.length > 0 && (
+                <CtButton size="sm" variant="outline" disabled={!!bulk} onClick={() => void runBulk("paste", async (j) => { if (canPaste.includes(j)) await studioApi.repaste(j.id); }, `Đã dán lại mặt in cho ${canPaste.length} ảnh`)} title="Dán lại design lên ảnh AI sẵn có — không tốn lượt GPT (sửa ảnh sọc ngang làm trước 18/12)">
+                  {bulk === "paste" ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <RotateCcw className="h-3.5 w-3.5" />} Dán lại mặt in cho {canPaste.length} ảnh (miễn phí)
+                </CtButton>
+              )}
               <CtButton
                 size="sm"
                 variant="outline"
@@ -568,6 +574,22 @@ function Trial({ job, shot, ticked, onTick, onZoom, reload, onAssets, flash }: {
           <CtButton size="sm" variant="accent" disabled={!r.mockup || r.relight === "running" || busy === "re" || !prompt.trim()} onClick={() => void act("re", () => studioApi.relightAgain(job.id, prompt))} title="Làm ảnh AI của góc này với prompt trong ô — tốn 1 lượt ảnh GPT">
             {busy === "re" ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Sparkles className="h-3.5 w-3.5" />} Gen AI (1 lượt)
           </CtButton>
+          {r.relight_raw && r.relight_url && r.relight !== "running" && (
+            <CtButton
+              size="sm"
+              variant="outline"
+              disabled={busy === "paste"}
+              onClick={() =>
+                void act("paste", async () => {
+                  const p = await studioApi.repaste(job.id);
+                  flash(p.mockups_updated.length ? `Đã dán lại mặt in — cập nhật ${p.mockups_updated.length} ảnh trong Mockups` : "Đã dán lại mặt in");
+                })
+              }
+              title="Dán lại design lên ảnh AI sẵn có — không tốn lượt GPT. Dùng khi ảnh AI bị sọc ngang (ảnh làm trước 18/12)"
+            >
+              {busy === "paste" ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <RotateCcw className="h-3.5 w-3.5" />} Dán lại mặt in (miễn phí)
+            </CtButton>
+          )}
           {shot && (
             <CtButton
               size="sm"

@@ -10,7 +10,7 @@
  *   render_studio_shot · list_render_jobs · get_render_job · wait_render_job · cancel_render_job   (queue, server/render-jobs.ts)
  *
  *   studio_mockup   a product's design on a shot (+ GPT relight) → product mockups or a trial (server/studio-mockups.ts)
- *   studio_relight_again · adopt_studio_trial   trials on the product page
+ *   studio_relight_again · studio_repaste_relight · adopt_studio_trial   trials on the product page
  *
  *   list_studio_versions · restore_studio_version · upload_studio_blend · design_studio · redesign_studio  (studio-versions.ts)
  *
@@ -274,6 +274,13 @@ export const CT_MCP_STUDIO_TOOLS: CtMcpTool[] = [
     inputSchema: { type: "object", properties: { ...OPT_TASK_ARG, job_id: { type: "string", description: "The apply job (studio_mockup)." }, prompt: { type: "string", description: "New prompt (omitted: the one the job used)." } }, required: ["job_id"] },
     callers: ["agent", "user"],
     run: async (ctx, args) => json(await answer(await (await import("../studio-mockups")).relightAgain(await session(ctx, args), idOf(args, "job_id"), { prompt: args.prompt }))),
+  },
+  {
+    name: "studio_repaste_relight",
+    description: "Paste the print face again over a Studio 3D try's kept GPT picture (result.relight_raw) — NO GPT call, free, a few seconds, answers when done. For relit pictures made before 2026-12-18 (horizontal stripes from a mask bug). The new picture replaces result.relight_url; product mockups made from the old one (non-trial job, or adopted) get the new file in place. Answers {relight_url, old_url, mockups_updated}. 409 when the job has no relight_raw (then studio_relight_again).",
+    inputSchema: { type: "object", properties: { ...OPT_TASK_ARG, job_id: { type: "string", description: "The apply job (list_render_jobs {product_id})." } }, required: ["job_id"] },
+    callers: ["agent", "user"],
+    run: async (ctx, args) => json(await answer(await (await import("../studio-mockups")).repasteRelight(await session(ctx, args), idOf(args, "job_id")))),
   },
   {
     name: "adopt_studio_trial",

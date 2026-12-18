@@ -401,7 +401,7 @@ function ShotMockup({ studioId, shot, products, onDone }: { studioId: string; sh
   const [productId, setProductId] = useState<string>(products[0]?.id ?? TEST);
   const [file, setFile] = useState<string | null>(null);
   const [fileName, setFileName] = useState("");
-  const [relight, setRelight] = useState(false);
+  const [relight, setRelight] = useState(true);
   const [job, setJob] = useState<CtRenderJob | null>(null);
   const [zoom, setZoom] = useState<number | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -449,7 +449,7 @@ function ShotMockup({ studioId, shot, products, onDone }: { studioId: string; sh
       )}
       <label className="flex min-h-6 items-center gap-1.5">
         <input type="checkbox" className="h-4 w-4" checked={relight} onChange={(e) => setRelight(e.target.checked)} />
-        Làm lại ánh sáng GPT (tốn 1 lượt ảnh)
+        AI vẽ lại thành ảnh thật (1 lượt ảnh GPT; bỏ tích = chỉ ảnh Blender để kiểm khung)
       </label>
       <CtButton
         size="sm"

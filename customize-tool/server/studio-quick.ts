@@ -1,6 +1,6 @@
 /**
  * «Làm cho xong» (asked 2026-12-16): one product (id or its Shopify link) + a few shot names in plain words
- * («giường», «giá treo», «sofa») → a Studio 3D mockup for each shot (+ the GPT-relit one when relight), and when
+ * («giường», «giá treo», «sofa») → a Studio 3D mockup for each shot, AI-drawn from the Blender frame (relight default true since 18/12/2026), and when
  * video a montage of those shots (push_in 3 s each, soft cross-fades).
  *   POST studios/quick-mockups  { product, shots: string[], relight?, video?, trial? (default true) }
  *     → { product, jobs: [{ shot, studio, job_id }], missing: string[], video? }
@@ -63,7 +63,7 @@ export async function quickMockups(s: CtSession, raw: unknown): Promise<NextResp
       if (!sh) missing.push(n);
       continue;
     }
-    const r = await studioMockup(s, sh.studio_id, sh.id, { product_id: product.id, relight: b.relight === true, trial: b.trial !== false });
+    const r = await studioMockup(s, sh.studio_id, sh.id, { product_id: product.id, relight: b.relight !== false, trial: b.trial !== false });
     const j = (await r.json()) as { job?: { id: string }; error?: string };
     if (!j.job) return jsonError(`Góc «${sh.name}»: ${j.error ?? "lỗi"}`, r.status);
     used.push(sh);

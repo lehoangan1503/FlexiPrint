@@ -227,10 +227,10 @@ export const CT_MCP_STUDIO_TOOLS: CtMcpTool[] = [
   {
     name: "studio_mockup",
     description:
-      "Lay a product's design on a saved shot whose template is ready (shot status ready): the render machine pastes the design on the blanket's print face exactly (~1 min incl. queue), the picture is added to the product's mockups as \"Studio 3D · <shot>\". relight: true also has GPT redraw the light as a real photo on the Flexi server (one gpt-image call, ~1–3 min) and pastes the Blender print face back over it — a second mockup \"… · ánh sáng GPT\". Answers the job: wait_render_job, then its result has mockup (url) and relight (running | done | failed: …, relight_url).",
+      "Lay a product's design on a saved shot whose template is ready (shot status ready): the render machine pastes the design on the blanket's print face (the Blender frame, ~1 min incl. queue), then GPT redraws that frame as a real photo on the Flexi server (one gpt-image call, ~1–3 min) with the fabric of the product's base (fleece / fleece & sherpa / woven prompt, lib/studio-prompts.ts) — every Studio 3D picture is AI-drawn since 2026-12-18; relight: false only for a free Blender-only check of the frame. Mockups: \"Studio 3D · <shot>\" (Blender) and \"… · ánh sáng GPT\" (AI). Answers the job: wait_render_job, then its result has mockup (Blender url) and relight (running | done | failed: …, relight_url = the AI picture).",
     inputSchema: {
       type: "object",
-      properties: { ...OPT_TASK_ARG, ...STUDIO_ARG, shot_id: { type: "string", description: "A ready shot (get_studio)." }, product_id: { type: "string", description: "The product (kind product) whose design to lay. Or give design_url instead." }, design_url: { type: "string", description: "Try a loose design picture (https url of a PNG/JPEG) instead of a product — the result stays on the job only (result.mockup), no product's Mockups." }, relight: { type: "boolean", description: "Also make the GPT-relit photo (uses 1 gpt-image quota call)." }, trial: { type: "boolean", description: "With product_id: keep the pictures on the job only (a try, shown on the product page under Mockup Studio 3D) — adopt_studio_trial puts one into the product's mockups. Default false (straight into mockups)." }, prompt: { type: "string", description: "A one-off GPT relight prompt for this try. Omitted: the shot's relight_prompt (update_studio_shot), else the system default. The prompt used is in the job input (prompt, prompt_level system|shot|temp)." } },
+      properties: { ...OPT_TASK_ARG, ...STUDIO_ARG, shot_id: { type: "string", description: "A ready shot (get_studio)." }, product_id: { type: "string", description: "The product (kind product) whose design to lay. Or give design_url instead." }, design_url: { type: "string", description: "Try a loose design picture (https url of a PNG/JPEG) instead of a product — the result stays on the job only (result.mockup), no product's Mockups." }, relight: { type: "boolean", description: "Default true: GPT redraws the Blender frame as a real photo (1 gpt-image quota call). false = Blender frame only (free check)." }, trial: { type: "boolean", description: "With product_id: keep the pictures on the job only (a try, shown on the product page under Mockup Studio 3D) — adopt_studio_trial puts one into the product's mockups. Default false (straight into mockups)." }, prompt: { type: "string", description: "A one-off GPT relight prompt for this try. Omitted: the shot's relight_prompt (update_studio_shot), else the base's fabric prompt, else the system default. The prompt used is in the job input (prompt, prompt_level system|fabric|shot|temp, fabric)." } },
       required: ["studio_id", "shot_id"],
     },
     callers: ["agent", "user"],
@@ -256,16 +256,18 @@ export const CT_MCP_STUDIO_TOOLS: CtMcpTool[] = [
   },
   {
     name: "get_studio_relight_prompt",
-    description: "The GPT relight prompt «Trộn 3D + AI» uses: the system default, and with shot_id that shot's own prompt (set by update_studio_shot {relight_prompt}) and which one wins. A one-off prompt goes in studio_mockup {prompt} / studio_relight_again {prompt}.",
+    description: "The GPT relight prompt «Từ 3D» uses: the system default, fabric (the per-base fabric prompts: fleece, sherpa, woven — the one used when the shot has none), and with shot_id that shot's own prompt (set by update_studio_shot {relight_prompt}) and which one wins. A one-off prompt goes in studio_mockup {prompt} / studio_relight_again {prompt}.",
     inputSchema: { type: "object", properties: { ...OPT_TASK_ARG, studio_id: { type: "string", description: "Optional, with shot_id." }, shot_id: { type: "string", description: "Optional." } } },
     callers: ["agent", "user"],
     run: async (ctx, args) => {
       const { RELIGHT_PROMPT } = await import("../../lib/studio-prompts");
-      if (!args.shot_id || !args.studio_id) return json({ system: RELIGHT_PROMPT });
+      const { FABRIC_PROMPTS } = await import("../../lib/studio-prompts");
+      const fabric = Object.fromEntries(FABRIC_PROMPTS.map((f) => [f.label, f.prompt]));
+      if (!args.shot_id || !args.studio_id) return json({ system: RELIGHT_PROMPT, fabric });
       const d = (await answer(await studios.findStudio(await session(ctx, args), str(args.studio_id)))) as { shots?: Array<{ id: string; name: string; relight_prompt?: string | null }> };
       const shot = (d.shots ?? []).find((x) => x.id === str(args.shot_id).trim());
       if (!shot) throw new Error("Không thấy góc này trong studio");
-      return json({ system: RELIGHT_PROMPT, shot: shot.relight_prompt || null, used: shot.relight_prompt ? "shot" : "system" });
+      return json({ system: RELIGHT_PROMPT, fabric, shot: shot.relight_prompt || null, used: shot.relight_prompt ? "shot" : "fabric of the product's base (else system)" });
     },
   },
   {
@@ -534,14 +536,14 @@ export const CT_MCP_STUDIO_TOOLS: CtMcpTool[] = [
   },
   {
     name: "studio_quick_mockups",
-    description: "«Làm cho xong»: one product (product_id, or its Shopify link) + a few shot names in plain words («giường», «giá treo», «sofa» — fuzzy, the product's base/pinned shots first, then any ready shot) → a Studio 3D mockup per shot (studio_mockup), + the GPT-relit one when relight, + when video one montage of those shots (push_in 3 s each). trial default true (pictures stay as tries on the product page; adopt_studio_trial to keep). Answers {product, jobs [{shot, studio, job_id}], missing (names with no ready shot), video {job_id}} → wait_render_job each, or list_render_jobs {product_id}.",
+    description: "«Làm cho xong»: one product (product_id, or its Shopify link) + a few shot names in plain words («giường», «giá treo», «sofa» — fuzzy, the product's base/pinned shots first, then any ready shot) → a Studio 3D mockup per shot (studio_mockup), AI-drawn from the Blender frame (relight default true, false = Blender only), + when video one montage of those shots (push_in 3 s each). trial default true (pictures stay as tries on the product page; adopt_studio_trial to keep). Answers {product, jobs [{shot, studio, job_id}], missing (names with no ready shot), video {job_id}} → wait_render_job each, or list_render_jobs {product_id}.",
     inputSchema: {
       type: "object",
       properties: {
         ...OPT_TASK_ARG,
         product: { type: "string", description: "Product id or Shopify product link." },
         shots: { type: "array", items: { type: "string" }, description: "Shot names in words." },
-        relight: { type: "boolean", description: "Also the GPT-relit photo (1 gpt-image call per shot)." },
+        relight: { type: "boolean", description: "Default true: AI picture per shot (1 gpt-image call per shot); false = Blender only." },
         video: { type: "boolean", description: "Also one video joining the shots." },
         trial: { type: "boolean", description: "Default true; false = straight into the product's mockups." },
       },

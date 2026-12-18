@@ -128,14 +128,16 @@ flexiprint_save_files (urls → a folder).
   build_studio_scene {studio_id} builds the studio's .blend + light .glb (web viewer) from its config; do it once
   after create_studio. Web: the product base page → "Studio 3D" — orbit the room, "Lưu góc" = save_studio_shot.
 - Studio mockup (since 2026-12-14): studio_mockup {studio_id, shot_id (ready), product_id, relight?} lays the
-  product's design on the shot's template (exact, no AI) → a product mockup "Studio 3D · <shot>"; relight: true adds
-  a GPT-relit photo of the same shot ("… · ánh sáng GPT", one paid image call — only when asked), used as GPT drew it.
+  product's design on the shot's template (the Blender frame, exact) and — by default since 2026-12-18, every path
+  (UI, API, MCP, quick) — GPT redraws that frame as a real photo with the fabric of the product's base (fleece,
+  fleece & sherpa, woven prompts in lib/studio-prompts.ts; chúa thượng: «mọi đường 3D đều phải là AI dựng từ khung
+  blender»). relight: false = Blender frame only, a free check. Mockups "Studio 3D · <shot>" + "… · ánh sáng GPT".
   Web: base page → Studio 3D → a ready shot → "Dán design". wait_render_job → result.mockup / relight_url.
   A loose design (not a product yet): studio_mockup {studio_id, shot_id, design_url} — the picture stays on the job.
   Try first (since 2026-12-15, the product page → "Mockup Studio 3D"): studio_mockup {…, product_id, trial: true,
   relight: true, prompt?} → Blender + GPT pictures on the job only; studio_relight_again {job_id, prompt} redoes GPT;
   adopt_studio_trial {job_id, pick: blender|relight} puts one into the product's mockups. Relight prompt levels:
-  prompt (this try) → the shot's relight_prompt (update_studio_shot) → system default. Each GPT picture = 1 quota call.
+  prompt (this try) → the shot's relight_prompt (update_studio_shot) → the base's fabric prompt → system default. Each GPT picture = 1 quota call.
   Since 2026-12-18 the relit picture is the GPT picture AS IS (chúa thượng: real fabric, design barely drifts) — no
   Blender paste. studio_repaste_relight {job_id} (no GPT, free) turns an older pasted picture into the plain GPT one;
   {job_id, mode: "paste"} pastes the Blender print face over it instead — only when the AI misspelt text or bent the
@@ -173,7 +175,7 @@ flexiprint_save_files (urls → a folder).
   objects, mb, url} and unchanged {scene|subject} — false means the kept part changed (the job failed). Tell the user
   «bối cảnh giữ nguyên ✓» etc.
 - «Làm cho xong»: studio_quick_mockups {product (id or Shopify link), shots: ["giường", "sofa"], relight?, video?}
-  → one mockup try per shot (+ GPT relight) and one video; trial by default.
+  → one AI-drawn mockup try per shot (relight default true) and one video; trial by default.
 - Studio 3D page (since 2026-12-15, menu "Studio 3D" = /studios): every studio has a short code — the user says "S7";
   find_studio {q: "S7" | name} resolves it (several name matches → ask which). Studio names are unique.
   list_studios {full: true} = the page list (shots ready/total, bases, last build, file sizes).

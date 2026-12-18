@@ -15,7 +15,8 @@ async function call<T>(path: string, init?: RequestInit): Promise<T> {
 }
 
 export type ShotWithStudio = CtStudioShot & { studio: Pick<CtStudio, "id" | "name" | "kind" | "config"> | null };
-export type ProductShots = { base_product_id: string | null; base: ShotWithStudio[]; pinned: ShotWithStudio[] };
+/** relight_prompt = the base's fabric prompt (or the general one); fabric = its label, null = general. */
+export type ProductShots = { base_product_id: string | null; base: ShotWithStudio[]; pinned: ShotWithStudio[]; relight_prompt?: string; fabric?: string | null };
 
 const json = (method: string, body: unknown): RequestInit => ({ method, headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
 

@@ -18,7 +18,7 @@
  *
  * Trial (chúa thượng 15/12: "từ trang sản phẩm phải có nút để thử… sau đó còn đưa vào mockup"): trial: true keeps the
  * pictures on the job only; "Đưa vào mockup" adds the chosen one. The relight prompt: one-off prompt on the job →
- * the shot's relight_prompt (migration 048, every product) → RELIGHT_PROMPT (system default).
+ * the shot's relight_prompt (migration 048, every product) → the base's fabric prompt (lib/studio-prompts.ts) → RELIGHT_PROMPT.
  */
 
 import sharp from "sharp";
@@ -38,7 +38,7 @@ import { ctServiceClient, type CtSession } from "./supabase";
 const DESIGN_SIDE = 2048;
 
 export { RELIGHT_PROMPT } from "../lib/studio-prompts";
-import { RELIGHT_PROMPT } from "../lib/studio-prompts";
+import { RELIGHT_PROMPT, relightPromptFor } from "../lib/studio-prompts";
 
 function jsonError(message: string, status: number): NextResponse {
   return NextResponse.json({ error: message }, { status });
@@ -53,7 +53,9 @@ export async function studioMockup(s: CtSession, studioId: string, shotId: strin
   const file = typeof b.design_data === "string" ? b.design_data : "";
   if (!productId && !file) return jsonError("Cần product_id hoặc design_data (ảnh design data:image/png|jpeg;base64,…)", 400);
   if (productId && !/^[0-9a-f-]{36}$/i.test(productId)) return jsonError("product_id không hợp lệ", 400);
-  const relight = b.relight === true;
+  // Every Studio 3D picture is GPT redrawing the Blender frame (chúa thượng 18/12/2026) — UI, API, MCP, quick alike;
+  // only an explicit relight: false (a free Blender-only check) skips it.
+  const relight = b.relight !== false;
   const trial = b.trial === true || !productId;
   const oneOff = typeof b.prompt === "string" && b.prompt.trim() ? b.prompt.trim().slice(0, 4000) : null;
   const { data: shot } = await s.supabase.from(CT_TABLES.studioShots).select("*").eq("id", shotId).eq("studio_id", studioId).maybeSingle<CtStudioShot>();
@@ -96,7 +98,14 @@ export async function studioMockup(s: CtSession, studioId: string, shotId: strin
   const mirrored = await uvMirrored(await fetchImage(t.uv)).catch(() => false);
   if (mirrored) design = await sharp(design).flop().png().toBuffer();
   const designUrl = await ctUpload(`studios/${studioId}/${shotId}/designs/${productId || "thu"}-${Date.now()}.png`, design, "image/png");
-  const input = { template: { image: t.image, light: t.light, uv: t.uv }, design: designUrl, product_id: productId || null, product_name: product?.name ?? null, test: !productId, trial, prompt: oneOff ?? shot.relight_prompt ?? RELIGHT_PROMPT, prompt_level: oneOff ? "temp" : shot.relight_prompt ? "shot" : "system", shot_name: shot.name, mirrored, aspect: shot.camera.aspect, relight };
+  // The fabric prompt of the product's base (fleece / sherpa / woven), learnt 18/12/2026 — lib/studio-prompts.ts.
+  let baseName: string | null = null;
+  if (product?.base_product_id) {
+    const { data: base } = await s.supabase.from(CT_TABLES.baseProducts).select("name").eq("id", product.base_product_id).maybeSingle<{ name: string }>();
+    baseName = base?.name ?? null;
+  }
+  const fab = relightPromptFor(baseName);
+  const input = { template: { image: t.image, light: t.light, uv: t.uv }, design: designUrl, product_id: productId || null, product_name: product?.name ?? null, test: !productId, trial, prompt: oneOff ?? shot.relight_prompt ?? fab.prompt, prompt_level: oneOff ? "temp" : shot.relight_prompt ? "shot" : fab.fabric ? "fabric" : "system", fabric: fab.fabric, shot_name: shot.name, mirrored, aspect: shot.camera.aspect, relight };
   const { data: job, error } = await s.supabase.from(CT_TABLES.renderJobs).insert({ user_id: s.user.id, kind: "apply", studio_id: studioId, shot_id: shotId, input }).select("*").single<CtRenderJob>();
   if (error) return jsonError(error.message, 500);
   return NextResponse.json({ job }, { status: 201 });

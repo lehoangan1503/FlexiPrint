@@ -17,7 +17,7 @@ import { Check, Copy, ImagePlus, Loader2, Maximize2, Plus, RotateCcw, Save, Spar
 import type { CtAsset, CtProduct } from "../../types";
 import type { CtRenderJob } from "../../types/studio";
 import { studioApi, type ProductShots, type ShotWithStudio } from "../../lib/studio-api";
-import { RELIGHT_PROMPT } from "../../lib/studio-prompts";
+import { RELIGHT_PROMPT, isSystemRelightPrompt } from "../../lib/studio-prompts";
 import { CtButton, CtLightbox, CtTextarea, cx } from "../ui";
 
 type Shot = ShotWithStudio;
@@ -52,7 +52,8 @@ function Bar({ children }: { children: ReactNode }) {
 const withScene = (prompt: string, scene: string) => (scene.trim() ? `${prompt.trim()}\n\nScene context (keep the printed design exactly as it is): ${scene.trim()}` : prompt);
 
 /**
- * Steps 2–4 of the mockup block. way "3d" = Blender only, "mix" = Blender + GPT relight, "ai" = only the tries list.
+ * Steps 2–4 of the mockup block. way "mix" (and the old "3d") = Blender frame + GPT redraw — every Studio 3D picture is
+ * AI-drawn since 18/12/2026; "ai" = only the tries list.
  * `scenes` = the product's AI mockup prompts (tab «Từ prompt») — offered as scene notes for the relight prompt.
  */
 export function StudioTrials({ product, way, scenes = [], onAssets, flash }: { product: CtProduct; way: MockupWay; scenes?: string[]; onAssets: (a: CtAsset[]) => void; flash: (m: string) => void }) {
@@ -71,7 +72,9 @@ export function StudioTrials({ product, way, scenes = [], onAssets, flash }: { p
   const [tick, setTick] = useState<string[]>([]);
   const [bulk, setBulk] = useState("");
   const [zoom, setZoom] = useState<{ images: Array<{ url: string; name: string }>; i: number } | null>(null);
-  const withAi = way === "mix";
+  const withAi = way !== "ai";
+  /** The base's fabric prompt (fleece / sherpa / woven, lib/studio-prompts.ts), else the general one. */
+  const basePrompt = sets?.relight_prompt ?? RELIGHT_PROMPT;
 
   const loadShots = useCallback(async () => {
     try {
@@ -124,7 +127,7 @@ export function StudioTrials({ product, way, scenes = [], onAssets, flash }: { p
   };
 
   /** The prompt a shot runs with in "mix": the edited one, else its own, else the system one — plus the scene note. */
-  const promptFor = (s: ShotWithStudio) => withScene(prompt ?? s.relight_prompt ?? RELIGHT_PROMPT, scene);
+  const promptFor = (s: ShotWithStudio) => withScene(prompt ?? s.relight_prompt ?? basePrompt, scene);
   const start = async () => {
     setStarting(true);
     setError(null);
@@ -242,7 +245,7 @@ export function StudioTrials({ product, way, scenes = [], onAssets, flash }: { p
   const newest = (a: CtRenderJob, b: CtRenderJob) => b.created_at.localeCompare(a.created_at);
   const trialEl = (j: CtRenderJob) => (
     <div key={j.id} data-trial-shot={j.shot_id ?? ""} className={cx("min-w-0 rounded-lg transition", glow && glow === j.shot_id && "ring-4 ring-amber-400")}>
-    <Trial job={j} shot={j.shot_id ? byId.get(j.shot_id) : undefined} ticked={tick.includes(j.id)} onTick={(v) => setTick((t) => (v ? [...t, j.id] : t.filter((x) => x !== j.id)))} onZoom={zoomTrial} reload={loadJobs} onAssets={onAssets} flash={flash} />
+    <Trial job={j} shot={j.shot_id ? byId.get(j.shot_id) : undefined} ticked={tick.includes(j.id)} onTick={(v) => setTick((t) => (v ? [...t, j.id] : t.filter((x) => x !== j.id)))} onZoom={zoomTrial} reload={loadJobs} onAssets={onAssets} flash={flash} basePrompt={basePrompt} />
     </div>
   );
   const goTrials = (shotId: string) => {
@@ -254,8 +257,8 @@ export function StudioTrials({ product, way, scenes = [], onAssets, flash }: { p
   const order = new Map(all.map((s, i) => [s.id, i]));
   const results = [...jobs].sort((a, b) => (order.get(a.shot_id ?? "") ?? 1e9) - (order.get(b.shot_id ?? "") ?? 1e9) || newest(a, b));
 
-  const shownPrompt = prompt ?? RELIGHT_PROMPT;
-  const source = prompt !== null ? "sửa tạm cho lần chạy này" : ownPrompt ? `hệ thống · ${ownPrompt} góc đã chọn dùng prompt riêng của góc` : "prompt mặc định của hệ thống";
+  const shownPrompt = prompt ?? basePrompt;
+  const source = prompt !== null ? "sửa tạm cho lần chạy này" : ownPrompt ? `hệ thống · ${ownPrompt} góc đã chọn dùng prompt riêng của góc` : sets?.fabric ? `prompt chất liệu ${sets.fabric} của hệ thống` : "prompt mặc định của hệ thống";
   const runLabel = `${withAi ? "Dựng 3D + AI" : "Dựng 3D"}${picked.length ? ` ${picked.length} góc` : ""}`;
 
   return (
@@ -495,10 +498,10 @@ function AddShots({ taken, onPick }: { taken: string[]; onPick: (id: string) => 
 
 const PLACE: Record<string, string> = { bed: "Trên giường", sofa: "Trên sofa", rack: "Giá treo", table: "Trên bàn", fold: "Gập chồng" };
 
-function Trial({ job, shot, ticked, onTick, onZoom, reload, onAssets, flash }: { job: CtRenderJob; shot?: Shot; ticked: boolean; onTick: (v: boolean) => void; onZoom: (url: string) => void; reload: () => Promise<void>; onAssets: (a: CtAsset[]) => void; flash: (m: string) => void }) {
+function Trial({ job, shot, ticked, onTick, onZoom, reload, onAssets, flash, basePrompt }: { job: CtRenderJob; basePrompt: string; shot?: Shot; ticked: boolean; onTick: (v: boolean) => void; onZoom: (url: string) => void; reload: () => Promise<void>; onAssets: (a: CtAsset[]) => void; flash: (m: string) => void }) {
   const r = job.result as Res;
   const inp = job.input as Inp;
-  const used = inp.prompt || shot?.relight_prompt || RELIGHT_PROMPT;
+  const used = inp.prompt || shot?.relight_prompt || basePrompt;
   const [prompt, setPrompt] = useState(used);
   const [busy, setBusy] = useState("");
   useEffect(() => setPrompt(used), [used]);
@@ -599,7 +602,7 @@ function Trial({ job, shot, ticked, onTick, onZoom, reload, onAssets, flash }: {
               disabled={busy === "save" || !prompt.trim()}
               onClick={() =>
                 void act("save", async () => {
-                  await studioApi.setShotPrompt(shot.studio_id, shot.id, prompt.trim() === RELIGHT_PROMPT ? "" : prompt);
+                  await studioApi.setShotPrompt(shot.studio_id, shot.id, isSystemRelightPrompt(prompt) ? "" : prompt);
                   flash(`Đã lưu prompt cho góc «${shot.name}» — mọi sản phẩm thử góc này sẽ dùng`);
                 })
               }
@@ -608,8 +611,8 @@ function Trial({ job, shot, ticked, onTick, onZoom, reload, onAssets, flash }: {
               {busy === "save" ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Save className="h-3.5 w-3.5" />} Lưu làm prompt của góc
             </CtButton>
           )}
-          {prompt !== RELIGHT_PROMPT && (
-            <CtButton size="sm" variant="ghost" onClick={() => setPrompt(RELIGHT_PROMPT)}>
+          {prompt !== basePrompt && (
+            <CtButton size="sm" variant="ghost" onClick={() => setPrompt(basePrompt)}>
               <RotateCcw className="h-3.5 w-3.5" /> Về mặc định
             </CtButton>
           )}

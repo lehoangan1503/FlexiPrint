@@ -307,7 +307,15 @@ export async function productShots(s: CtSession, productId: string): Promise<Nex
     }
   }
   const { data: pins } = await s.supabase.from(CT_TABLES.productShots).select(`sort_order, shot:ct_studio_shots(${SHOT_COLS})`).eq("product_id", productId).order("sort_order").returns<Array<{ shot: ShotWithStudio | null }>>();
-  return NextResponse.json({ base_product_id: p.base_product_id, base, pinned: (pins ?? []).map((r) => r.shot).filter(Boolean) });
+  // The base's fabric relight prompt (lib/studio-prompts.ts) — what a shot without its own prompt runs with.
+  const { relightPromptFor } = await import("../lib/studio-prompts");
+  let baseName: string | null = null;
+  if (p.base_product_id) {
+    const { data: b } = await s.supabase.from(CT_TABLES.baseProducts).select("name").eq("id", p.base_product_id).maybeSingle<{ name: string }>();
+    baseName = b?.name ?? null;
+  }
+  const fab = relightPromptFor(baseName);
+  return NextResponse.json({ base_product_id: p.base_product_id, base, pinned: (pins ?? []).map((r) => r.shot).filter(Boolean), relight_prompt: fab.prompt, fabric: fab.fabric });
 }
 
 /** PUT products/:id/shots { shot_ids } — the product's whole pinned list, in order (empty = only the base's). */

@@ -44,7 +44,7 @@ export const studioApi = {
   job: (id: string) => call<{ job: CtRenderJob }>(`render-jobs/${id}`).then((r) => r.job),
   productJobs: (productId: string) => call<{ jobs: CtRenderJob[] }>(`render-jobs?product=${productId}`).then((r) => r.jobs),
   relightAgain: (jobId: string, prompt?: string) => call<{ ok: true; prompt: string }>(`render-jobs/${jobId}/relight`, json("POST", { prompt })),
-  repaste: (jobId: string) => call<{ ok: true; relight_url: string; old_url: string | null; mockups_updated: string[] }>(`render-jobs/${jobId}/repaste`, json("POST", {})),
+  repaste: (jobId: string, mode: "ai" | "paste" = "ai") => call<{ ok: true; mode: "ai" | "paste"; relight_url: string; old_url: string | null; mockups_updated: string[] }>(`render-jobs/${jobId}/repaste`, json("POST", { mode })),
   adopt: (jobId: string, pick: "blender" | "relight") => call<{ asset?: import("../types").CtAsset; already?: boolean }>(`render-jobs/${jobId}/adopt`, json("POST", { pick })),
   dismiss: (jobId: string) => call<{ ok: true }>(`render-jobs/${jobId}/dismiss`, json("POST", {})),
   setShotPrompt: (studioId: string, shotId: string, relight_prompt: string) =>

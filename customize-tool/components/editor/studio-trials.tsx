@@ -387,8 +387,8 @@ export function StudioTrials({ product, way, scenes = [], onAssets, flash }: { p
                 {bulk === "gen" ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Sparkles className="h-3.5 w-3.5" />} Gen AI cho {canGen.length} góc ({canGen.length} lượt)
               </CtButton>
               {canPaste.length > 0 && (
-                <CtButton size="sm" variant="outline" disabled={!!bulk} onClick={() => void runBulk("paste", async (j) => { if (canPaste.includes(j)) await studioApi.repaste(j.id); }, `Đã dán lại mặt in cho ${canPaste.length} ảnh`)} title="Dán lại design lên ảnh AI sẵn có — không tốn lượt GPT (sửa ảnh sọc ngang làm trước 18/12)">
-                  {bulk === "paste" ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <RotateCcw className="h-3.5 w-3.5" />} Dán lại mặt in cho {canPaste.length} ảnh (miễn phí)
+                <CtButton size="sm" variant="outline" disabled={!!bulk} onClick={() => void runBulk("paste", async (j) => { if (canPaste.includes(j)) await studioApi.repaste(j.id, "ai"); }, `Đã đổi ${canPaste.length} ảnh về ảnh AI gốc`)} title="Dùng nguyên ảnh AI đã vẽ (không dán mặt in Blender) — không tốn lượt GPT. Ảnh làm trước 18/12 đang là bản dán">
+                  {bulk === "paste" ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <RotateCcw className="h-3.5 w-3.5" />} Về ảnh AI gốc cho {canPaste.length} ảnh (miễn phí)
                 </CtButton>
               )}
               <CtButton
@@ -574,22 +574,24 @@ function Trial({ job, shot, ticked, onTick, onZoom, reload, onAssets, flash }: {
           <CtButton size="sm" variant="accent" disabled={!r.mockup || r.relight === "running" || busy === "re" || !prompt.trim()} onClick={() => void act("re", () => studioApi.relightAgain(job.id, prompt))} title="Làm ảnh AI của góc này với prompt trong ô — tốn 1 lượt ảnh GPT">
             {busy === "re" ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Sparkles className="h-3.5 w-3.5" />} Gen AI (1 lượt)
           </CtButton>
-          {r.relight_raw && r.relight_url && r.relight !== "running" && (
+          {r.relight_raw && r.relight_url && r.relight !== "running" && (["ai", "paste"] as const).map((m) => (
             <CtButton
+              key={m}
               size="sm"
               variant="outline"
               disabled={busy === "paste"}
               onClick={() =>
                 void act("paste", async () => {
-                  const p = await studioApi.repaste(job.id);
-                  flash(p.mockups_updated.length ? `Đã dán lại mặt in — cập nhật ${p.mockups_updated.length} ảnh trong Mockups` : "Đã dán lại mặt in");
+                  const p = await studioApi.repaste(job.id, m);
+                  const what = m === "ai" ? "Đã dùng ảnh AI gốc" : "Đã dán mặt in Blender";
+                  flash(p.mockups_updated.length ? `${what} — cập nhật ${p.mockups_updated.length} ảnh trong Mockups` : what);
                 })
               }
-              title="Dán lại design lên ảnh AI sẵn có — không tốn lượt GPT. Dùng khi ảnh AI bị sọc ngang (ảnh làm trước 18/12)"
+              title={m === "ai" ? "Dùng nguyên ảnh AI đã vẽ — vải thật, design lệch rất ít. Không tốn lượt GPT" : "Dán mặt in Blender lên ảnh AI — chỉ khi AI vẽ sai chữ/hình. Không tốn lượt GPT"}
             >
-              {busy === "paste" ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <RotateCcw className="h-3.5 w-3.5" />} Dán lại mặt in (miễn phí)
+              {busy === "paste" ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <RotateCcw className="h-3.5 w-3.5" />} {m === "ai" ? "Ảnh AI gốc" : "Dán mặt in Blender"} (miễn phí)
             </CtButton>
-          )}
+          ))}
           {shot && (
             <CtButton
               size="sm"

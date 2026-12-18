@@ -404,7 +404,7 @@ async function route(req: NextRequest, path: string[]): Promise<NextResponse> {
   if (head === "render-jobs" && id && UUID.test(id) && !path[3] && method === "POST" && (sub === "relight" || sub === "repaste" || sub === "adopt" || sub === "dismiss")) {
     const m = await import("./studio-mockups");
     if (sub === "relight") return m.relightAgain(session, id, await readJson<unknown>(req));
-    if (sub === "repaste") return m.repasteRelight(session, id);
+    if (sub === "repaste") return m.repasteRelight(session, id, await readJson<unknown>(req));
     if (sub === "adopt") return m.adoptTrial(session, id, await readJson<unknown>(req));
     return m.dismissTrial(session, id);
   }

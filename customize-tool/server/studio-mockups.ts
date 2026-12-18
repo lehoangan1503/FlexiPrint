@@ -2,9 +2,9 @@
  * Studio 3D mockups (plan docs/plan/2026-12-14_studio-3d.md step 5, asked 2026-12-14): a product's design laid on a
  * saved shot's Blender template by the render machine (job kind "apply", blender_mockup's ap_design_bl.py — no path
  * tracing, the print face keeps the design exactly), then optionally "làm lại ánh sáng GPT" HERE on the Flexi server
- * (chúa thượng 2026-12-14): gpt-image redraws the whole picture as a photo, and the Blender print face is pasted back
- * over it with the photo's broad light carried across (blender_mockup docs/memory/2026-12-13-giu-design.md, way B:
- * detail SSIM 0.93–0.94, ΔE 8–14, no drift). The print face mask is the template's uv map (blue = 1 on the face).
+ * (chúa thượng 2026-12-14): gpt-image redraws the whole picture as a photo. Since 2026-12-18 that AI picture is used
+ * AS IS (chúa thượng: "Phải dùng bản chỉ AI vẽ lại, đẹp hơn hẳn, chất liệu chính xác hơn hẳn") — the Blender print
+ * face is pasted back only on request (repaste { mode: "paste" }, pasteFace v2), e.g. when the AI misspells text.
  *
  * Both pictures are added to the product as mockups ("Studio 3D · <shot>", "… · ánh sáng GPT"), beside the AI ones
  * (chúa thượng 2026-12-14: added, not replacing) — so the base page's Mockups list shows them too.
@@ -12,7 +12,7 @@
  *   POST studios/:id/shots/:shot/mockup  { product_id | design_data, relight?, trial?, prompt? } → { job }   (MCP studio_mockup)
  *   GET  render-jobs?shot=…|product=…    the jobs; an apply job's result: { files: {image}, mockup, relight, relight_url }
  *   POST render-jobs/:id/relight         { prompt? } GPT again on the same Blender picture (MCP studio_relight_again)
- *   POST render-jobs/:id/repaste         paste the print face again over the kept GPT picture, no GPT (MCP studio_repaste_relight)
+ *   POST render-jobs/:id/repaste         { mode: ai | paste } kept GPT picture as is / with the print face pasted, no GPT (MCP studio_repaste_relight)
  *   POST render-jobs/:id/adopt           { pick: blender | relight } a trial picture → the product's mockups
  *   POST render-jobs/:id/dismiss         a trial hidden from the product page
  *
@@ -170,14 +170,15 @@ export async function finishApply(db: Db, job: CtRenderJob, image: string): Prom
 }
 
 /**
- * gpt-image redraws the Blender picture as a photo; the Blender print face goes back over it (pasteFace, v2).
+ * gpt-image redraws the Blender picture as a photo; that photo is the relit mockup as is (no paste since 2026-12-18).
  */
 export async function relight(blender: Buffer, uvPng: Buffer, aspect: number, prompt = RELIGHT_PROMPT): Promise<{ picture: Buffer; rawUrl: string }> {
   const ratio = `${Math.round(aspect * 1000)}:1000`;
   const dataUrl = `data:image/png;base64,${blender.toString("base64")}`;
   const gpt = await drawImage(CT_IMAGE_MODEL, prompt || RELIGHT_PROMPT, [dataUrl], ratio);
   const rawUrl = await ctUpload(`studios/relight/${Date.now()}-${Math.random().toString(36).slice(2, 8)}.png`, gpt.data, "image/png");
-  return { picture: await pasteFace(blender, gpt.data, uvPng), rawUrl };
+  void uvPng; // kept for the optional paste (repaste mode "paste")
+  return { picture: await sharp(gpt.data).jpeg({ quality: 92 }).toBuffer(), rawUrl };
 }
 
 /**
@@ -227,12 +228,13 @@ export async function relightAgain(s: CtSession, id: string, raw: unknown): Prom
 }
 
 /**
- * POST render-jobs/:id/repaste — paste the print face again over the kept GPT picture (result.relight_raw), no GPT call
- * (chúa thượng 18/12/2026: pictures made before the mask fix 71dd5f9 have horizontal stripes). The new picture replaces
+ * POST render-jobs/:id/repaste { mode?: "ai" | "paste" } — no GPT call. mode "ai" (default since 2026-12-18): the kept GPT
+ * picture (result.relight_raw) as is becomes the relit picture; mode "paste": the Blender print face pasted over it. The new picture replaces
  * relight_url; a product mockup made from the old one (a non-trial job's asset, or an adopted trial: meta.trial_src)
  * gets the new file in place — same row, same place in Mockups. A few seconds, answers when done.
  */
-export async function repasteRelight(s: CtSession, id: string): Promise<NextResponse> {
+export async function repasteRelight(s: CtSession, id: string, raw?: unknown): Promise<NextResponse> {
+  const mode = raw && typeof raw === "object" && (raw as Record<string, unknown>).mode === "paste" ? "paste" : "ai";
   const t = await trialJob(s, id);
   if (t instanceof NextResponse) return t;
   const { job } = t;
@@ -245,8 +247,11 @@ export async function repasteRelight(s: CtSession, id: string): Promise<NextResp
   if (!db) return jsonError("Thiếu service key", 500);
   let picture: Buffer;
   try {
-    const [blender, gpt, uv] = await Promise.all([fetchImage(r.mockup), fetchImage(r.relight_raw), fetchImage(inp.template.uv)]);
-    picture = await pasteFace(blender, gpt, uv);
+    if (mode === "ai") picture = await sharp(await fetchImage(r.relight_raw)).jpeg({ quality: 92 }).toBuffer();
+    else {
+      const [blender, gpt, uv] = await Promise.all([fetchImage(r.mockup), fetchImage(r.relight_raw), fetchImage(inp.template.uv)]);
+      picture = await pasteFace(blender, gpt, uv);
+    }
   } catch (e) {
     return jsonError(`Dán lại hỏng: ${e instanceof Error ? e.message : e}`, 502);
   }
@@ -278,8 +283,8 @@ export async function repasteRelight(s: CtSession, id: string): Promise<NextResp
     await db.from(CT_TABLES.assets).update({ url: u, storage_path: path, mime: "image/jpeg", meta: { ...(a.meta ?? {}), trial_src: url } }).eq("id", a.id);
     await ctRemove([a.storage_path]);
   }
-  await patchResult(db, id, { relight: "done", relight_url: url, repasted_at: new Date().toISOString() });
-  return NextResponse.json({ ok: true, relight_url: url, old_url: old, mockups_updated: rows.map((a) => a.id) });
+  await patchResult(db, id, { relight: "done", relight_url: url, relight_mode: mode, repasted_at: new Date().toISOString() });
+  return NextResponse.json({ ok: true, mode, relight_url: url, old_url: old, mockups_updated: rows.map((a) => a.id) });
 }
 
 /** POST render-jobs/:id/adopt { pick } — a trial picture becomes the product's mockup (beside the AI ones). */

@@ -129,17 +129,17 @@ flexiprint_save_files (urls → a folder).
   after create_studio. Web: the product base page → "Studio 3D" — orbit the room, "Lưu góc" = save_studio_shot.
 - Studio mockup (since 2026-12-14): studio_mockup {studio_id, shot_id (ready), product_id, relight?} lays the
   product's design on the shot's template (exact, no AI) → a product mockup "Studio 3D · <shot>"; relight: true adds
-  a GPT-relit photo with the Blender print face pasted back ("… · ánh sáng GPT", one paid image call — only when asked).
+  a GPT-relit photo of the same shot ("… · ánh sáng GPT", one paid image call — only when asked), used as GPT drew it.
   Web: base page → Studio 3D → a ready shot → "Dán design". wait_render_job → result.mockup / relight_url.
   A loose design (not a product yet): studio_mockup {studio_id, shot_id, design_url} — the picture stays on the job.
   Try first (since 2026-12-15, the product page → "Mockup Studio 3D"): studio_mockup {…, product_id, trial: true,
   relight: true, prompt?} → Blender + GPT pictures on the job only; studio_relight_again {job_id, prompt} redoes GPT;
   adopt_studio_trial {job_id, pick: blender|relight} puts one into the product's mockups. Relight prompt levels:
   prompt (this try) → the shot's relight_prompt (update_studio_shot) → system default. Each GPT picture = 1 quota call.
-  Paste-back v2 (since 2026-12-18): the print face is moved onto where GPT drew the blanket and takes GPT's fabric
-  texture + hem; the design pixels still come from Blender. studio_repaste_relight {job_id} redoes the paste over the
-  kept GPT picture (relight_raw) — no GPT, free — for older (striped / flat-looking) pictures; product mockups made
-  from the old picture are updated in place.
+  Since 2026-12-18 the relit picture is the GPT picture AS IS (chúa thượng: real fabric, design barely drifts) — no
+  Blender paste. studio_repaste_relight {job_id} (no GPT, free) turns an older pasted picture into the plain GPT one;
+  {job_id, mode: "paste"} pastes the Blender print face over it instead — only when the AI misspelt text or bent the
+  design. Product mockups made from the old picture are updated in place.
   Shots on a product (since 2026-12-15): get_product_shots {product_id} = base (inherited from the base's studios) +
   pinned; set_product_shots {product_id, shot_ids} pins any ready shot (list_ready_shots) — no base link needed.
   duplicate_studio_shot {studio_id, shot_id, name?} copies a shot (template reused) to keep your own prompt on it.

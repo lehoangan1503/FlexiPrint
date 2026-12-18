@@ -242,7 +242,7 @@ export const CT_MCP_STUDIO_TOOLS: CtMcpTool[] = [
         if (!res.ok) throw new Error(`Không tải được design_url: HTTP ${res.status}`);
         design_data = `data:${res.headers.get("content-type")?.split(";")[0] || "image/png"};base64,${Buffer.from(await res.arrayBuffer()).toString("base64")}`;
       }
-      const extra = { relight: args.relight === true, trial: args.trial === true, prompt: typeof args.prompt === "string" ? args.prompt : undefined };
+      const extra = { relight: args.relight !== false, trial: args.trial === true, prompt: typeof args.prompt === "string" ? args.prompt : undefined };
       const body = args.product_id ? { product_id: idOf(args, "product_id"), ...extra } : { design_data, ...extra };
       return json(await answer(await studioMockup(await session(ctx, args), idOf(args, "studio_id"), idOf(args, "shot_id"), body)));
     },

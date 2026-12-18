@@ -186,7 +186,10 @@ export async function relight(blender: Buffer, uvPng: Buffer, aspect: number, pr
   const [gg, bb] = await Promise.all([blur(g), blur(bl)]);
   const face = await sharp(uvPng).resize(W, H, { fit: "fill", kernel: "nearest" }).extractChannel(2).raw({ depth: "uchar" }).toBuffer();
   for (let i = 0; i < face.length; i++) face[i] = face[i] > 127 ? 255 : 0;
-  const soft = await sharp(face, { raw: { width: W, height: H, channels: 1 } }).blur(1).raw().toBuffer();
+  // sharp's blur hands a 1-channel raw back as 3 channels (sRGB); reading that as 1 channel interlaces the mask
+  // into horizontal stripes over the whole picture (2026-12-18). Take one channel back explicitly.
+  const soft = await sharp(face, { raw: { width: W, height: H, channels: 1 } }).blur(1).extractChannel(0).raw({ depth: "uchar" }).toBuffer();
+  if (soft.length !== W * H) throw new Error(`print face mask ${soft.length} bytes, expected ${W * H}`);
   const out = Buffer.alloc(W * H * 3);
   for (let p = 0; p < W * H; p++) {
     const m = soft[p] / 255;

@@ -13,20 +13,22 @@ import { LibraryTab } from "../../../customize-tool/components/library/library-t
 import { BaseProductsTab } from "../../../customize-tool/components/base/base-products-tab";
 import { ImportButton } from "../../../customize-tool/components/char/import-button";
 import { StoreSwitch } from "../../../customize-tool/components/store-switch";
+import { CartsTab } from "../../../customize-tool/components/carts-tab";
 
 /**
  * The dashboard's tabs (asked 2026-11-07, like Teeinblue): Sản phẩm (what is sold = artwork + product base: mockups,
  * price, Shopify) · Artwork (whole designs: layers, options, khuôn, preview, print file) · Product base (the blank
  * products: variants + price, khuôn + phôi) · Thư viện (clipart sets, fonts). The tab is in the address (?tab=…).
  * The store switch (2026-11-10, migration 032): Sản phẩm + Artwork are the picked store's; Product base + Thư viện are
- * shared by every store.
+ * shared by every store. Giỏ hàng khách (2026-12-21): every storefront Add to cart, every store.
  */
-type DashboardTab = "products" | "artwork" | "bases" | "library";
+type DashboardTab = "products" | "artwork" | "bases" | "library" | "carts";
 const TABS: Array<[DashboardTab, string]> = [
   ["products", "Sản phẩm"],
   ["artwork", "Artwork"],
   ["bases", "Product base"],
   ["library", "Thư viện"],
+  ["carts", "Giỏ hàng khách"],
 ];
 const isTab = (v: string | null): v is DashboardTab => TABS.some(([k]) => k === v);
 
@@ -94,6 +96,8 @@ export function DashboardClient({ profile, isSuperAdmin }: { profile: UserProfil
           store !== null && <CustomizeProductList key={`artwork-${store}`} kind="artwork" currentUserId={profile.user_id} admin={admin} actions={<ImportButton />} />
         ) : tab === "bases" ? (
           <BaseProductsTab admin={admin} />
+        ) : tab === "carts" ? (
+          <CartsTab />
         ) : (
           <LibraryTab currentUserId={profile.user_id} admin={admin} />
         )}

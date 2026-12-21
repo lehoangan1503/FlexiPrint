@@ -2863,6 +2863,7 @@ export class Customizer {
         this.options.onPreviewCart({ properties, previewUrl: previews[0] ?? "", previews });
         return;
       }
+      this.logCart(properties, previews, prints);
       this.writeProperties(properties);
       this.form.dataset.ctReady = "1";
       if (button) button.disabled = false;
@@ -2961,6 +2962,26 @@ export class Customizer {
    * name ("Ornament 2 · Enter name") and carries one preview per design (_ct_preview, _ct_preview_2…) and every
    * selection (_ct_selections, a JSON array); a single design keeps the one-design form (_ct_selection).
    */
+  /**
+   * Every Add to cart is kept on our side (server/carts.ts, asked 2026-12-21): a checkout left before the email
+   * leaves nothing in Shopify. Fire-and-forget — the cart never waits on it.
+   */
+  private logCart(properties: Array<[string, string]>, previews: string[], prints: string[]): void {
+    if (!this.uploadUrl || !this.uploadUrl.includes("/public/uploads/")) return;
+    if (!previews.some(Boolean) && !prints.some(Boolean)) return;
+    try {
+      void fetch(this.uploadUrl.replace("/public/uploads/", "/public/carts/"), {
+        method: "POST",
+        mode: "cors",
+        keepalive: true,
+        headers: { "Content-Type": "text/plain" },
+        body: JSON.stringify({ properties, previews, prints, page: location.href }),
+      }).catch(() => undefined);
+    } catch {
+      /* never block the cart */
+    }
+  }
+
   private cartProperties(designs: CtSelection[], previews: string[], prints: string[] = []): Array<[string, string]> {
     const tpl = this.tpl;
     const byId = new Map(tpl.assets.map((a) => [a.id, a]));

@@ -7,7 +7,7 @@ import { jobFetch } from "./job-fetch";
 import type { CtPrintTemplate } from "../types/print";
 import type { CtListPerson, CtMockupBlock } from "../types";
 import type { CtBaseRepublishResult, CtBaseStoreState, CtCloneBaseBody, CtCloneProductBody, CtSheetOverflow, CtBasePlacement, CtPreviewBoxBody, CtVersionPhoi, CtVersionPhoiStatus, CtArtworkProductRow, CtArtworkSource, CtBaseProduct, CtBaseProductBody, CtBaseProductDetail, CtBaseScene, CtBaseSceneRequest, CtBaseScenesAuto, CtBaseProductRow, CtBaseImportBody, CtFulfillCatalogFilter,
-  CtFulfillCatalogPage, CtFulfillProvider, CtTeeinblueStatus, CtCreateArtworkBody, CtCreateFromArtworkBody, CtProductKind, CtStoreList, CtPhotoStyleRef } from "../types";
+  CtFulfillCatalogPage, CtFulfillProvider, CtTeeinblueStatus, CtCreateArtworkBody, CtCreateFromArtworkBody, CtProductKind, CtStoreList, CtPhotoStyleRef, CtCartList } from "../types";
 import type { CtBehindStage, CtCharPhotoStyle, CtCharSetProduct, CtSetOptionField, CtCharImportFile, CtCharImportRow, CtProductCharSet, CtCharVersionCard,
   CtPackImage,
   CtAgentStatus,
@@ -98,6 +98,9 @@ export const ctApi = {
 
   /** Shopify stores (server/stores.ts) + the one the user works on; the /dashboard switch sets it. */
   listStores: () => call<CtStoreList>("stores"),
+  /** Storefront Add to cart log (server/carts.ts); from/to = YYYY-MM-DD or ISO. */
+  listCarts: (q: { from?: string; to?: string; store?: string }) =>
+    call<CtCartList>(`carts?${new URLSearchParams(Object.entries(q).filter(([, v]) => v) as Array<[string, string]>)}`),
   setCurrentStore: (id: string) => call<CtStoreList>("stores/current", json("PUT", { id })),
 
   /** Of the user's current store (migration 032). */

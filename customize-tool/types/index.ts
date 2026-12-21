@@ -2868,6 +2868,29 @@ export interface CtStore {
   configured: boolean;
 }
 
+/** One storefront Add to cart (migration 053, server/carts.ts). */
+export interface CtCart {
+  id: string;
+  product_id: string;
+  store_id: string | null;
+  product_name: string;
+  sku: string | null;
+  /** One per design; "" where that upload failed. */
+  preview_urls: string[];
+  print_urls: string[];
+  /** The line-item properties as sent to the cart, [name, value]. */
+  properties: Array<[string, string]>;
+  page_url: string | null;
+  ip: string | null;
+  created_at: string;
+  store: Pick<CtStore, "id" | "name" | "shopDomain" | "publicUrl"> | null;
+}
+
+/** GET carts / carts-feed. */
+export interface CtCartList {
+  carts: CtCart[];
+}
+
 /** GET stores. */
 export interface CtStoreList {
   stores: CtStore[];

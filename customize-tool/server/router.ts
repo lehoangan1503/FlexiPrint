@@ -193,6 +193,7 @@ import { makeBaseAssembly } from "./base-assembly";
 import { fitArtworkToBase } from "./artwork-fit";
 import * as baseImport from "./base-import";
 import * as stores from "./stores";
+import * as carts from "./carts";
 import { mcpEndpoint } from "./mcp/server";
 import { asJob, pollJob } from "./jobs";
 import { agentStatus, answerAgentTask, cancelAgentTask, createAgentTask, getAgentTask, listAgentTasks } from "./agent/tasks";
@@ -230,6 +231,7 @@ async function dispatchPublic(req: NextRequest, path: string[]): Promise<NextRes
   }
   if (resource === "uploads" && req.method === "POST") return h.publicUpload(id, await req.formData());
   const ip = () => req.headers.get("x-forwarded-for")?.split(",")[0]?.trim() || req.headers.get("x-real-ip") || "unknown";
+  if (resource === "carts" && req.method === "POST") return carts.publicCart(id, await req.text(), ip());
   if (resource === "photo" && req.method === "POST") return h.publicPhoto(id, await req.formData(), ip(), req.headers.get("origin"));
   if (resource === "quota" && req.method === "GET") return photoTasks.aiQuotaStatus(ip());
   // Photo tasks (server/photo-tasks.ts): POST tasks/:productId starts one, GET tasks/:taskId, POST tasks/:taskId/phoi.
@@ -278,6 +280,8 @@ async function route(req: NextRequest, path: string[]): Promise<NextResponse> {
   if (path[0] === "cron" && path[1] === "getit" && req.method === "POST") return cronGetit(req.headers.get("authorization"));
   if (path[0] === "cron" && path[1] === "base-scenes" && req.method === "POST") return cronBaseScenes(req.headers.get("authorization"), await readJson<unknown>(req));
   if (path[0] === "mcp" && path.length === 1) return mcpEndpoint(req);
+  // Internal System's «Giỏ chưa có email» tab (server/carts.ts): its own token, no session.
+  if (path[0] === "carts-feed" && path.length === 1 && req.method === "GET") return carts.cartsFeed(req.headers.get("authorization"), cartQuery(req));
   // The render machine (server/render-jobs.ts): its own token, no session.
   if (path[0] === "render-worker" && req.method === "POST") {
     const auth = req.headers.get("authorization");
@@ -321,6 +325,7 @@ async function route(req: NextRequest, path: string[]): Promise<NextResponse> {
   }
   if (head === "char") return dispatchChar(req, session, path);
   if (head === "stores" && !id && method === "GET") return stores.listStores(session);
+  if (head === "carts" && !id && method === "GET") return carts.listCarts(session, cartQuery(req));
   if (head === "stores" && id === "current" && !sub && method === "PUT") return stores.setCurrentStore(session, await readJson<unknown>(req));
   // Import product base from a fulfiller (server/base-import.ts): Printbelle's API, Merchize through Teeinblue.
   if (head === "base-import" && id === "catalog" && !sub && method === "GET") {
@@ -634,6 +639,12 @@ export const ctRouteHandlers = {
   DELETE: dispatch,
   OPTIONS: dispatch,
 };
+
+function cartQuery(req: NextRequest) {
+  const sp = req.nextUrl.searchParams;
+  const n = Number(sp.get("limit"));
+  return { from: sp.get("from") ?? sp.get("since"), to: sp.get("to") ?? sp.get("until"), store: sp.get("store"), limit: Number.isInteger(n) && n > 0 ? n : undefined };
+}
 
 /** ?owners=saved → the user's ticked people from the DB; ?owners=a,b → those; absent → no filter, no people list. */
 function ownersParam(raw: string | null): "saved" | string[] | undefined {

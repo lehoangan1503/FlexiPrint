@@ -16,6 +16,7 @@ import { aiStyleRef } from "../../lib/photo-styles";
 import { fetchImage } from "../char/files";
 import * as lib from "../library";
 import * as fonts from "../fonts";
+import { listCarts } from "../carts";
 import * as st from "../ai-styles";
 import * as printTpl from "../print-templates";
 import { khuonAi } from "../print-khuon";
@@ -271,6 +272,23 @@ export const CT_MCP_LIBRARY_TOOLS: CtMcpTool[] = [
     run: async (ctx, args) => json(await answer(await lib.promoteAsset(await session(ctx, args), idOf(args, "asset_id"), str(args.category_id) ? idOf(args, "category_id") : null))),
   },
   // ---------------------------------------------------------------- fonts
+  {
+    name: "list_carts",
+    description: "Storefront Add to cart log (page /dashboard/carts «Giỏ hàng khách»): every time a customer added a customised product to the cart — product, store, preview + print file urls, the line-item properties, the page. Newest first. Includes carts never paid (a checkout left before the email); whether one became an order is seen in Internal System (Abandoned Checkouts → «Giỏ chưa có email»).",
+    inputSchema: {
+      type: "object",
+      properties: {
+        ...OPT_TASK_ARG,
+        from: { type: "string", description: "ISO date/time, inclusive." },
+        to: { type: "string", description: "ISO date/time, inclusive." },
+        store: { type: "string", description: "Store id (list via the stores page), e.g. cherivia." },
+        limit: { type: "number", description: "Max rows (default 500, ≤ 2000)." },
+      },
+    },
+    callers: ["agent", "user"],
+    run: async (ctx, args) =>
+      json(await answer(await listCarts(await session(ctx, args), { from: str(args.from) || null, to: str(args.to) || null, store: str(args.store) || null, limit: Number(args.limit) || undefined }))),
+  },
   {
     name: "list_fonts",
     description: "The team's font library (the editor's text layers pick from it): family, name, url, who uploaded it.",

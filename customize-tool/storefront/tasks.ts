@@ -198,6 +198,15 @@ async function pollOnce(t: CtStoredTask): Promise<void> {
  *     (no folding by itself any more); one the customer watched finish in its photo dialog is not announced again
  */
 
+/*
+ * 2026-12-31 (the list covered Add to cart, its message and the cart's buttons): it gives way to what the customer buys with —
+ *   - a list that opened by itself folds into the round button as soon as it covers one of GUARD (opened by hand it stays)
+ *   - the round button moves off them (up on a phone, down on a computer); its pill hides while it covers one
+ *   - a drawer or popup of the shop over that corner (the cart) hides everything until it is closed
+ */
+const GUARD = ".ct-add, .ct-auto-note:not([hidden]), .ct-sticky.is-visible, [name='checkout']";
+const FAB = 62;
+
 const UI_KEY = "flexi2:tasks-ui";
 const FEW = 2;
 
@@ -255,7 +264,7 @@ const CSS = `
 .f2t__bar i{position:absolute;inset:0 auto 0 0;width:4%;border-radius:3px;background:linear-gradient(90deg,#f0a35e,#e5793b);transition:width .6s ease-out;overflow:hidden}
 .f2t__bar i::after{content:"";position:absolute;inset:0;background:linear-gradient(90deg,transparent,rgba(255,255,255,.65),transparent);transform:translateX(-100%);animation:f2t-shine 1.3s linear infinite}
 .f2t__pill{position:absolute;right:calc(100% + 10px);top:50%;transform:translateY(-50%);display:flex;flex-direction:column;gap:5px;width:max-content;max-width:170px;padding:8px 12px;border-radius:14px;background:#fff;box-shadow:0 6px 20px rgba(20,16,40,.2),0 1px 3px rgba(0,0,0,.08);font-size:12px;font-weight:600;line-height:1.25;text-align:left;color:#1d1d1f;pointer-events:none}
-.f2t__pill[hidden]{display:none}
+.f2t__pill[hidden],.f2t__pill .f2t__bar[hidden]{display:none}
 .f2t__pill .f2t__bar{margin:0;width:130px;max-width:100%}
 .f2t.is-working .f2t__fab{animation:f2t-in .35s cubic-bezier(.2,.9,.3,1.2),f2t-pulse 1.8s ease-out infinite}
 .f2t__min{width:auto;height:28px;padding:0 10px 0 8px;border-radius:14px;font-size:12px;font-weight:600;line-height:28px;display:inline-flex;align-items:center;gap:4px;flex-shrink:0;white-space:nowrap}
@@ -266,7 +275,7 @@ const CSS = `
 @keyframes f2t-rot{to{transform:rotate(360deg)}}
 @keyframes f2t-shine{to{transform:translateX(100%)}}
 @keyframes f2t-pulse{0%{box-shadow:0 8px 24px rgba(20,16,40,.22),0 0 0 0 rgba(229,121,59,.55)}70%{box-shadow:0 8px 24px rgba(20,16,40,.22),0 0 0 14px rgba(229,121,59,0)}100%{box-shadow:0 8px 24px rgba(20,16,40,.22),0 0 0 0 rgba(229,121,59,0)}}
-@media (max-width:600px){.f2t{top:auto;bottom:14px;right:12px;flex-direction:column-reverse}.f2t__panel{width:206px;max-height:calc(100vh - 120px)}}
+@media (max-width:600px){.f2t{top:auto;bottom:14px;right:12px;flex-direction:column-reverse}.f2t__panel{width:206px;max-height:calc(100vh - 120px - var(--f2t-shift,0px))}}
 `;
 
 function openUrl(t: CtStoredTask): string {
@@ -363,13 +372,24 @@ export function startTaskCenter(): void {
   host.append(fab, panel);
 
   let ui = loadUi();
+  let byHand = false;
+  /** A finished design whose card had to fold before it could be seen: the pill says it instead. */
+  let unseen = false;
+  let openedAt = 0;
   const setUi = (patch: Partial<CtTasksUi>) => {
     ui = { ...ui, ...patch };
     saveUi(ui);
     render();
   };
-  fab.addEventListener("click", () => setUi({ open: !ui.open }));
-  min.addEventListener("click", () => setUi({ open: false }));
+  fab.addEventListener("click", () => {
+    byHand = !ui.open;
+    unseen = false;
+    setUi({ open: !ui.open });
+  });
+  min.addEventListener("click", () => {
+    byHand = unseen = false;
+    setUi({ open: false });
+  });
   more.addEventListener("click", () => setUi({ all: !ui.all }));
   // Opening a card = it was seen: the next page starts with the round button only.
   listBox.addEventListener("click", (e) => {
@@ -380,6 +400,69 @@ export function startTaskCenter(): void {
   });
 
   const dialogOpen = () => !!document.querySelector("dialog.ct-dialog");
+
+  const paintFold = (running: CtStoredTask | null) => {
+    host.classList.toggle("is-open", ui.open);
+    fab.setAttribute("aria-expanded", String(ui.open));
+    panel.hidden = !ui.open;
+    pill.hidden = ui.open || !(running || unseen);
+    pillBar.hidden = !running;
+    if (running) {
+      pillText.textContent = running.task.stage === "style" ? `Creating ${running.styleName || "your design"}…` : "Making your preview…";
+      pillFill.dataset.f2tTask = running.id;
+      pillFill.style.width = `${Math.round(progressOf(running) * 100)}%`;
+    } else {
+      delete pillFill.dataset.f2tTask;
+      pillText.textContent = "Your design is ready ✨";
+    }
+  };
+
+  /** Something of the shop as tall as the window lies over the point (cart drawer, popup, its backdrop). */
+  const coveredAt = (x: number, y: number): boolean => {
+    let el: Element | null = document.elementsFromPoint(x, y).find((e) => !host.contains(e)) ?? null;
+    for (; el && el !== document.body && el !== document.documentElement; el = el.parentElement) {
+      if (getComputedStyle(el).position !== "fixed") continue;
+      const r = el.getBoundingClientRect();
+      if (r.height >= window.innerHeight * 0.9 && r.width >= 200) return true;
+    }
+    return false;
+  };
+
+  /** Keeps clear of GUARD and of the shop's own drawers (see the note above). */
+  function giveWay(): void {
+    if (host.hidden || !host.isConnected) return;
+    const vw = document.documentElement.clientWidth;
+    const phone = window.matchMedia("(max-width:600px)").matches;
+    const left = vw - (phone ? 12 : 16) - FAB;
+    const base = phone ? window.innerHeight - 14 - FAB : 112;
+    const away = dialogOpen() || coveredAt(left + FAB / 2, base + FAB / 2);
+    host.style.visibility = away ? "hidden" : "";
+    if (away) return;
+
+    const guards = Array.from(document.querySelectorAll(GUARD), (e) => e.getBoundingClientRect()).filter(
+      (r) => r.width > 0 && r.height > 0 && r.bottom > 0 && r.top < window.innerHeight,
+    );
+    const hits = (r: { left: number; right: number; top: number; bottom: number }) =>
+      guards.find((g) => g.left < r.right && g.right > r.left && g.top < r.bottom && g.bottom > r.top);
+    let y = base;
+    for (let i = 0; i < 4; i++) {
+      const g = hits({ left, right: left + FAB, top: y - 4, bottom: y + FAB + 4 });
+      if (!g) break;
+      y = phone ? g.top - FAB - 10 : g.bottom + 10;
+    }
+    if (y < 60 || y > window.innerHeight - FAB) y = base;
+    const shift = Math.round(y - base);
+    host.style.transform = shift ? `translateY(${shift}px)` : "";
+    host.style.setProperty("--f2t-shift", `${Math.abs(shift)}px`);
+
+    if (ui.open && !byHand && hits(panel.getBoundingClientRect())) {
+      if (Date.now() - openedAt > 3000) unseen = false;
+      ui = { ...ui, open: false };
+      saveUi(ui);
+      paintFold(byProduct(loadTasks().filter((t) => !t.dismissed)).find((t) => taskWorking(t.task)) ?? null);
+    }
+    pill.style.visibility = !pill.hidden && hits(pill.getBoundingClientRect()) ? "hidden" : "";
+  }
 
   function render(): void {
     if (!host.isConnected) document.body.append(host);
@@ -399,7 +482,7 @@ export function startTaskCenter(): void {
     for (const t of all) {
       if (taskReady(t.task)) {
         if (t.notified) continue;
-        if (!inDialog) pop = true;
+        if (!inDialog) pop = unseen = true;
         else if (pageKey(t.productUrl) !== here) continue;
         marks.set(t.id, { notified: true, announced: true });
       } else if (taskWorking(t.task) && !t.announced && !inDialog) {
@@ -416,16 +499,18 @@ export function startTaskCenter(): void {
         // ignore
       }
     }
-    if (pop && !ui.open) {
-      ui = { ...ui, open: true };
-      saveUi(ui);
+    if (pop) {
+      openedAt = Date.now();
+      if (!ui.open) {
+        byHand = false;
+        ui = { ...ui, open: true };
+        saveUi(ui);
+      }
     }
 
-    host.style.visibility = inDialog ? "hidden" : "";
     const ready = list.filter((t) => taskReady(t.task));
     const running = list.find((t) => taskWorking(t.task)) ?? null;
     host.classList.toggle("is-working", !!running);
-    host.classList.toggle("is-open", ui.open);
     const top = ready[0] ?? list[0];
     const pic = taskReady(top.task) ? resultImage(top) : top.productImage || resultImage(top);
     if (fabImg.getAttribute("src") !== pic) fabImg.src = pic;
@@ -434,20 +519,30 @@ export function startTaskCenter(): void {
     const label = running ? "Your designs — one is still being made" : `Your designs (${ready.length})`;
     fab.title = label;
     fab.setAttribute("aria-label", label);
-    fab.setAttribute("aria-expanded", String(ui.open));
-    pill.hidden = ui.open || !running;
-    if (running) {
-      pillText.textContent = running.task.stage === "style" ? `Creating ${running.styleName || "your design"}…` : "Making your preview…";
-      pillFill.dataset.f2tTask = running.id;
-      pillFill.style.width = `${Math.round(progressOf(running) * 100)}%`;
-    }
-    panel.hidden = !ui.open;
+    paintFold(running);
     headText.textContent = `Your designs (${list.length})`;
     const shown = ui.all ? list : list.slice(0, FEW);
     listBox.replaceChildren(...shown.map(card));
     more.hidden = list.length <= FEW;
     more.textContent = ui.all ? "Show less" : `Show all (${list.length})`;
+    giveWay();
   }
+
+  let queued = false;
+  const queue = () => {
+    if (queued || host.hidden) return;
+    queued = true;
+    requestAnimationFrame(() => {
+      queued = false;
+      giveWay();
+    });
+  };
+  window.addEventListener("scroll", queue, { passive: true });
+  window.addEventListener("resize", queue);
+  // The shop's drawers and the sticky bar tell nobody when they open.
+  window.setInterval(() => {
+    if (!document.hidden) queue();
+  }, 300);
 
   // The bars move between the polls.
   window.setInterval(() => {

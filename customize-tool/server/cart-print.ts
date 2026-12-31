@@ -176,7 +176,7 @@ async function draw(template: CtTemplate, selection: CtSelection): Promise<Buffe
       child.on("error", reject);
       child.on("close", (code, signal) => {
         if (code === 0) resolve();
-        else reject(new Error(signal ? `Dựng file in bị dừng (${signal})` : (/Error: (.+)/.exec(err)?.[1] ?? `Dựng file in lỗi (mã ${code})`)));
+        else reject(new Error(signal ? `Dựng file in bị dừng (${signal})` : [/Error: (.+)/.exec(err)?.[1] ?? `Dựng file in lỗi (mã ${code})`, /[why] (.+)/.exec(err)?.[1]].filter(Boolean).join(" — ")));
       });
     });
     return await readFile(out);

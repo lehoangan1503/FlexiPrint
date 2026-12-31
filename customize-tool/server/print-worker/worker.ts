@@ -30,6 +30,9 @@ class FetchedImage extends NodeImage {
         return;
       } catch (e) {
         if (attempt >= 3) {
+          // The compositor only says which picture; why goes to the job log.
+          const cause = e instanceof Error && e.cause instanceof Error ? ` (${e.cause.message})` : "";
+          console.error(`[why] ${e instanceof Error ? e.message : String(e)}${cause}`);
           (this.onerror as ((err: unknown) => void) | undefined)?.(e);
           return;
         }

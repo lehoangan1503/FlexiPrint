@@ -6,14 +6,14 @@
  *   GET  carts?from=&to=&store=  — the team (session; MCP list_carts goes through the same function).
  *   GET  carts-feed?since=&until=&store= — Internal System's «Giỏ chưa có email» tab, Bearer CT_CARTS_TOKEN.
  *
- * Only our own order files are accepted (customize-tool-orders/<productId>/…): the row can't be used to park links.
+ * Only our own order files are accepted (customize-tool-orders/<productId>/…, /print/<id>.png): the row can't be used to park links.
  */
 
 import { timingSafeEqual } from "node:crypto";
 import { NextResponse } from "next/server";
 import { CT_TABLES } from "../config";
 import type { CtCart, CtCartList } from "../types";
-import { queueCartPrint, sweepCartPrints } from "./cart-print";
+import { printIdOf, withPrintStatus } from "./cart-print";
 import { CORS_HEADERS, jsonError, publicError, publicJson } from "./handlers";
 import { r2KeyOfUrl } from "./r2";
 import { loadStores } from "./stores";
@@ -37,6 +37,7 @@ function rateLimited(ip: string): boolean {
 
 /** A file url of this product's order uploads, else "". */
 function ownFile(url: unknown, productId: string): string {
+  if (printIdOf(url)) return url as string;
   const key = r2KeyOfUrl(url);
   return key && key.includes(`-orders/${productId}/`) ? (url as string) : "";
 }
@@ -69,7 +70,7 @@ export async function publicCart(productId: string, raw: string, ip: string): Pr
     .maybeSingle<{ name: string; sku: string | null; store_id: string | null }>();
   if (!product) return publicError("No such product", 404);
   const page = typeof body.page === "string" && /^https?:\/\//.test(body.page) ? body.page.slice(0, 1000) : null;
-  const { data: row, error } = await db.from(CT_TABLES.carts).insert({
+  const { error } = await db.from(CT_TABLES.carts).insert({
     product_id: productId,
     store_id: product.store_id,
     product_name: product.name,
@@ -79,10 +80,8 @@ export async function publicCart(productId: string, raw: string, ip: string): Pr
     properties,
     page_url: page,
     ip: ip.slice(0, 100),
-  }).select("id").single<{ id: string }>();
+  });
   if (error) return publicError(error.message, 500);
-  await queueCartPrint(db, row.id, productId);
-  void sweepCartPrints().catch(() => undefined);
   return publicJson({ ok: true }, 201);
 }
 
@@ -110,7 +109,7 @@ async function readCarts(db: CtSession["supabase"] | CtServiceClient, q: CartQue
   const [{ data, error }, stores] = await Promise.all([sel.returns<Omit<CtCart, "store">[]>(), loadStores(db)]);
   if (error) return jsonError(error.message, 500);
   const byId = new Map(stores.map((s) => [s.id, s]));
-  const carts: CtCart[] = (data ?? []).map((c) => {
+  const carts: CtCart[] = (await withPrintStatus(data ?? [])).map((c) => {
     const st = c.store_id ? byId.get(c.store_id) : undefined;
     return { ...c, store: st ? { id: st.id, name: st.name, shopDomain: st.shopDomain, publicUrl: st.publicUrl } : null };
   });
@@ -120,7 +119,6 @@ async function readCarts(db: CtSession["supabase"] | CtServiceClient, q: CartQue
 
 /** GET carts — the team. */
 export function listCarts(s: CtSession, q: CartQuery): Promise<NextResponse> {
-  void sweepCartPrints().catch(() => undefined);
   return readCarts(s.supabase, q);
 }
 

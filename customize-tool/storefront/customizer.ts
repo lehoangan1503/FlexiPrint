@@ -58,13 +58,12 @@ import type {
   CtTransform,
 } from "../types";
 import { ctGoogleFontsHref } from "../config";
-import { canvasToBlob, compositeBleed, drawComposite, loadImage, mirrorSheet, printFrame, renderComposite, silhouetteCutOf, withSilhouette } from "../lib/compositor";
+import { canvasToBlob, compositeBleed, drawComposite, loadImage, printFrame, renderComposite } from "../lib/compositor";
 import { isHidden, layoutFor, onVersion } from "../lib/layout";
 import { drawOnScene } from "../lib/scene";
 import { materialPreset } from "../lib/materials";
 import { previewPieces } from "../lib/assembly";
 import { renderZoneMockup, zoneFills } from "../lib/zone-mockup";
-import { printSize } from "../lib/print-template";
 import { renderSlide, type CtSlotArt } from "../lib/mockup";
 import {
   customerOptionName,
@@ -95,7 +94,8 @@ import {
 import { IDENTITY_TRANSFORM, itemPlacement, photoFrameBox, resolvePhotoFrame, shapeBounds } from "../lib/geometry";
 import { faceTargets } from "../lib/face-center";
 import { photoNameConfig } from "../lib/photo-name";
-import { serverPrints } from "../lib/server-print";
+import { drawPrintFile, pickedPrintSize } from "../lib/print-file";
+import { warnsPhotoCut } from "../lib/photo-cut";
 import { filterBlob, processName, processPhoto, shrinkImage } from "../lib/photo-process";
 import { isAiStyleRef, styleEngine, styleFamily, styleFilter, styleLabel } from "../lib/photo-styles";
 import { phoiPicks, phoiTaskKey } from "../lib/photo-task-key";
@@ -803,23 +803,13 @@ export class Customizer {
     return null;
   }
 
-  /**
-   * The print file of a design on a khuôn in (config.print), full size: the sheet of the size picked in the variant
-   * picker (an option value equal to a size name), cut to the khuôn's line. A product with no khuôn in still gets
-   * one: the whole edit frame at full size, cut to the frame.
-   */
-  private async printFile(selection: CtSelection): Promise<HTMLCanvasElement> {
-    const input = { main: this.main, assets: this.tpl.assets, regions: this.regions, items: this.tpl.items, selection, layouts: this.tpl.config.layouts, assembly: this.tpl.config.assembly };
-    const print = this.tpl.config.print;
-    const sil = this.tpl.config.printSilhouette;
-    // The silhouette follows the khuôn the file is cut to (its outline + holes), else the print's own shape.
-    const cut = () => silhouetteCutOf(printFrame(input), false);
-    if (!print) return withSilhouette(await renderComposite({ ...input, scale: 1, cutToFrame: true }), sil, cut());
-    const picked = pickedOptions(this.root);
-    const size = print.spec.sizes.length ? printSize(print.spec, picked.find((v) => print.spec.sizes.some((s) => s.name.toLowerCase() === v.toLowerCase())) ?? null) : null;
-    const sheet = await renderComposite({ ...input, scale: 1, cutToFrame: !size, size: size && size.id ? size : null });
-    // A khuôn made as one half (one trouser leg): the other half is its mirror image.
-    return withSilhouette(print.spec.mirror ? mirrorSheet(sheet) : sheet, sil, size?.id ? null : silhouetteCutOf(printFrame(input), print.spec.mirror));
+  /** The print file of a design, full size (lib/print-file.ts — our server draws the same one). */
+  private printFile(selection: CtSelection): Promise<HTMLCanvasElement> {
+    return drawPrintFile({ config: this.tpl.config, main: this.main, assets: this.tpl.assets, regions: this.regions, items: this.tpl.items, selection }, this.printSizeName());
+  }
+
+  private printSizeName(): string | null {
+    return pickedPrintSize(this.tpl.config, pickedOptions(this.root));
   }
 
   /** Zones the chosen main version uses: its own layers (older templates: a layout may hide some). */
@@ -2700,7 +2690,7 @@ export class Customizer {
       applyNow();
     });
     apply.addEventListener("click", () => {
-      if (!photoUrl || cutAccepted || !serverPrints(this.tpl.productId)) return applyNow();
+      if (!photoUrl || cutAccepted || !warnsPhotoCut(this.tpl.productId)) return applyNow();
       void this.photoCutShare(zoneNow(), photoUrl, t).then((share) => {
         if (share < CUT_WARN_SHARE) applyNow();
         else cutBar.hidden = false;
@@ -2859,12 +2849,13 @@ export class Customizer {
     return (await this.uploadFile(blob, kind)).url;
   }
 
-  /** `printUrl` (a preview only): the server draws the print file itself, it will be there. */
-  private async uploadFile(blob: Blob, kind: "photo" | "preview" | "print"): Promise<{ url: string; printUrl?: string }> {
+  /** A preview carries the design (`job`): `printUrl` back = the server took it and draws the print file itself. */
+  private async uploadFile(blob: Blob, kind: "photo" | "preview" | "print", job?: { template: string; selection: CtSelection; size: string | null }): Promise<{ url: string; printUrl?: string }> {
     if (!this.uploadUrl) return { url: URL.createObjectURL(blob) };
     const body = new FormData();
     body.append("file", blob, `${kind}.${blob.type === "image/png" ? "png" : "jpg"}`);
     body.append("kind", kind);
+    if (job) body.append("print", JSON.stringify(job));
     const res = await fetch(this.uploadUrl, { method: "POST", body, mode: "cors" });
     const json = (await res.json().catch(() => ({}))) as { url?: string; printUrl?: string; error?: string };
     if (!res.ok || !json.url) throw new Error(json.error ?? `HTTP ${res.status}`);
@@ -2908,7 +2899,11 @@ export class Customizer {
         let printUrl = "";
         try {
           const c = await this.product(selection, PREVIEW_MAX_PX);
-          const sent = await this.uploadFile(await canvasToBlob(c, "image/png"), "preview");
+          const sent = await this.uploadFile(await canvasToBlob(c, "image/png"), "preview", {
+            template: `${this.tpl.productId}@v${this.tpl.version}`,
+            selection,
+            size: this.printSizeName(),
+          });
           url = sent.url;
           printUrl = sent.printUrl ?? "";
         } catch (err) {
@@ -2917,8 +2912,8 @@ export class Customizer {
         previews.push(url);
         drawnByServer.push(printUrl);
       }
-      // The print file of each design, full size — what goes to the printer as it is. A product the server draws it
-      // for (server/cart-print.ts) makes nothing here: the customer does not wait for a ~60 MB upload.
+      // The print file of each design, full size — what goes to the printer as it is. Taken by the server
+      // (server/cart-print.ts) it is not made here: the customer does not wait for a ~60 MB upload.
       const prints: string[] = [];
       for (const [i, selection] of designs.entries()) {
         let url = drawnByServer[i];

@@ -54,7 +54,7 @@ import { isAiStyleRef, isPhotoStyleRef } from "../lib/photo-styles";
 import { isAdmin, loadAiStyle, originAllowed, publicAiStyles, refundAiQuota, takeAiQuota, withOneRetry } from "./ai-styles";
 import { aiStylesConfigured } from "./ai/style-run";
 import { printPack, readPrintPackForm } from "./material";
-import { printUrlFor } from "./cart-print";
+import { takePrintJob } from "./cart-print";
 import { deleteClipart, loadProductAssets } from "./library";
 import { renameProductFolder } from "./artworks";
 import { loadPriceTable } from "./price-tables";
@@ -997,7 +997,7 @@ export async function publicTemplate(productId: string, version: number | null):
 }
 
 /** Customer photo / cart preview upload from the storefront. */
-export async function publicUpload(productId: string, form: FormData): Promise<NextResponse> {
+export async function publicUpload(productId: string, form: FormData, ip: string): Promise<NextResponse> {
   const db = ctServiceClient();
   if (!db) return publicError("SUPABASE_SERVICE_ROLE_KEY chưa được cấu hình", 501);
   // Only products that are actually live accept uploads.
@@ -1016,7 +1016,7 @@ export async function publicUpload(productId: string, form: FormData): Promise<N
   if (!info) return publicError("File không phải ảnh PNG/JPEG/WebP hợp lệ", 400);
   try {
     const url = await ctUpload(ctPublicUploadPath(productId, kind, info.mime), data, info.mime);
-    const printUrl = kind === "preview" ? printUrlFor(productId, url) : undefined;
+    const printUrl = kind === "preview" ? await takePrintJob(productId, form.get("print"), ip) : undefined;
     const body: CtPublicUploadResponse = { url, ...(printUrl ? { printUrl } : {}) };
     return publicJson(body, 201);
   } catch (e) {

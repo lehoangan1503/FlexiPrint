@@ -240,7 +240,7 @@ export function printFrame(input: Pick<CompositeInput, "main" | "assets" | "sele
 }
 
 /** What drawComposite draws, bottom first: the selection with linked layers resolved, the version's layout, the shown layers. */
-function drawPlan(input: CompositeInput): { selection: CtSelection; mainId: string; items: CtRegionItem[]; regions: CtRegion[] } {
+export function drawPlan(input: Omit<CompositeInput, "scale">): { selection: CtSelection; mainId: string; items: CtRegionItem[]; regions: CtRegion[] } {
   // Linked layers (the back half of a hairstyle) show what their leader shows — resolved here, so every renderer agrees.
   const selection = resolveLinked(input.regions, input.items, input.assets, input.selection);
   // A main version (selection[CT_MAIN_KEY]) is drawn into the default main's

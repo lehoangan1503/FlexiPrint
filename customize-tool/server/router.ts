@@ -194,7 +194,7 @@ import { fitArtworkToBase } from "./artwork-fit";
 import * as baseImport from "./base-import";
 import * as stores from "./stores";
 import * as carts from "./carts";
-import { remakeCartPrint } from "./cart-print";
+import { printsHealth, remakeCartPrint } from "./cart-print";
 import { mcpEndpoint } from "./mcp/server";
 import { asJob, pollJob } from "./jobs";
 import { agentStatus, answerAgentTask, cancelAgentTask, createAgentTask, getAgentTask, listAgentTasks } from "./agent/tasks";
@@ -224,14 +224,15 @@ function publicOrigin(req: NextRequest): string {
 async function dispatchPublic(req: NextRequest, path: string[]): Promise<NextResponse> {
   const [, resource, id] = path;
   if (req.method === "OPTIONS") return h.publicPreflight();
+  if (resource === "prints-health" && path.length === 2 && req.method === "GET") return printsHealth();
   if (!id || !UUID.test(id)) return h.jsonError("id không hợp lệ", 400);
   if (resource === "jobs" && req.method === "GET") return pollJob(id, true, h.CORS_HEADERS);
   if (resource === "templates" && req.method === "GET") {
     const v = Number(req.nextUrl.searchParams.get("version"));
     return h.publicTemplate(id, Number.isInteger(v) && v > 0 ? v : null);
   }
-  if (resource === "uploads" && req.method === "POST") return h.publicUpload(id, await req.formData());
   const ip = () => req.headers.get("x-forwarded-for")?.split(",")[0]?.trim() || req.headers.get("x-real-ip") || "unknown";
+  if (resource === "uploads" && req.method === "POST") return h.publicUpload(id, await req.formData(), ip());
   if (resource === "carts" && req.method === "POST") return carts.publicCart(id, await req.text(), ip());
   if (resource === "photo" && req.method === "POST") return h.publicPhoto(id, await req.formData(), ip(), req.headers.get("origin"));
   if (resource === "quota" && req.method === "GET") return photoTasks.aiQuotaStatus(ip());

@@ -208,7 +208,9 @@ artwork), `panels` (quần áo in toàn thân). Mẫu có sẵn được thêm l
 - **Mockups tab**: ảnh mockup theo từng lựa chọn của layer chỉ in (`config.mockupsByOption` — storefront đổi ảnh khi khách
   đổi nền, đặt phần còn lại của thiết kế lên ô) và **mockup tô vùng** cho quần áo (`config.zoneMockups`, `lib/zone-mockup.ts`:
   tô hoa văn khách chọn vào từng vùng trên ảnh + nhân lại nếp vải, không uốn file in).
-- **Add to cart**: storefront dựng file in đủ cỡ (đúng cỡ khách chọn trên Shopify nếu khuôn có cỡ) → `_ct_print`.
+- **Add to cart**: máy chủ dựng file in đủ cỡ (đúng cỡ khách chọn trên Shopify nếu khuôn có cỡ) → `_ct_print` = `/print/<id>.png`
+  (`server/cart-print.ts`, bảng `ct_prints`; cùng một hàm vẽ với trang bán: `lib/print-file.ts`). Máy chủ không nhận
+  (`CT_SERVER_PRINT=off|photo|khuon`, hàng chờ đầy) → điện thoại tự dựng và gửi như trước.
 - **File in tab**: chọn cỡ; "Lưu artwork vào thư viện" = clipart gốc tag `artwork` (meta.artwork: product, lựa chọn).
 - **MCP** (`server/mcp/print-tools.ts`): `list_print_templates`, `get_print_template`, `create_artwork_product`,
   `set_artwork_layers`, `check_artwork`, `render_artwork` (ảnh server-side bằng sharp để agent tự xem) — agent xếp clipart

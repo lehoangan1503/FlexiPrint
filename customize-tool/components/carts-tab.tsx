@@ -10,7 +10,6 @@
 import { useEffect, useMemo, useState } from "react";
 import { ctApi } from "../lib/api-client";
 import type { CtCart } from "../types";
-import { serverPrints } from "../lib/server-print";
 import { CtButton, CtLightbox } from "./ui";
 
 const day = (d: Date) => d.toISOString().slice(0, 10);
@@ -99,11 +98,9 @@ export function CartsTab() {
                 ) : c.print_status === "failed" || !c.print_urls.some(Boolean) ? (
                   <div className="mt-1 flex flex-wrap items-center gap-2">
                     <span className="font-medium text-destructive">Thiếu file in{c.print_error ? `: ${c.print_error}` : ""}</span>
-                    {serverPrints(c.product_id) && (
-                      <CtButton size="sm" variant="outline" onClick={() => void remake(c.id)}>
-                        Tạo lại file in
-                      </CtButton>
-                    )}
+                    <CtButton size="sm" variant="outline" onClick={() => void remake(c.id)}>
+                      Tạo lại file in
+                    </CtButton>
                   </div>
                 ) : null}
                 {opts.length > 0 && (

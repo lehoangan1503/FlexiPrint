@@ -292,7 +292,7 @@ export const CT_MCP_LIBRARY_TOOLS: CtMcpTool[] = [
   },
   {
     name: "remake_cart_print",
-    description: "Draw a storefront cart's print file again on the server (button «Tạo lại file in» on /dashboard/carts) — for a cart whose print file is missing or failed. Answers at once; read list_carts after ~1 minute: print_status done (print_urls filled) or failed (print_error says why). Only products switched to server printing (now n06-POD-588); others answer an error.",
+    description: "Draw a storefront cart's print file again on the server (button «Tạo lại file in» on /dashboard/carts) — for a cart whose print file is missing or failed. Answers at once; read list_carts after ~1 minute: print_status done (print_urls filled) or failed (print_error says why). Works for every product, also for a file the customer's phone never delivered; a done file keeps the order's link (/print/<id>.png).",
     inputSchema: { type: "object", required: ["cart_id"], properties: { ...OPT_TASK_ARG, cart_id: { type: "string", description: "The cart's id from list_carts." } } },
     callers: ["agent", "user"],
     run: async (ctx, args) => {

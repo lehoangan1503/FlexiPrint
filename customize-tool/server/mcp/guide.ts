@@ -189,8 +189,8 @@ flexiprint_save_files (urls → a folder).
 ## Every editor button has a tool (asked 2026-11-24)
 What the web page does, a tool does — through the same handler, so the same owner rules hold.
 - Customer carts (Giỏ hàng khách): list_carts {from?, to?, store?} — every storefront Add to cart with its preview /
-  print files; "what did customers design / leave in the cart" starts here. print_status (server-drawn files, now
-  only n06-POD-588): pending / done / failed + print_error; missing or failed → remake_cart_print {cart_id}, then read
+  print files; "what did customers design / leave in the cart" starts here. print_status (the server draws the file
+  after Add to cart, ~1 minute; link /print/<id>.png): pending / done / failed + print_error; missing or failed → remake_cart_print {cart_id}, then read
   list_carts again after ~1 minute.
 - Products: clone_product (Nhân bản — a copy without mockups, SKU or Shopify link), update_product also main_asset_id
   (Đặt làm chính), thumbnail_url, notes, samples (the default picks: list_product_options default_picks, by region

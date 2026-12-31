@@ -79,6 +79,7 @@ export const CT_TABLES = {
   productShots: "ct_product_shots",
   renderJobs: "ct_render_jobs",
   carts: "ct_carts",
+  prints: "ct_prints",
   studioVersions: "ct_studio_versions",
 } as const;
 
@@ -94,6 +95,10 @@ export const CT_FONTS: Array<{ label: string; family: string; weights: number[] 
   { label: "Rajdhani", family: "Rajdhani", weights: [500, 700] },
   // A Teeinblue bộ's names on the stockings (n00-POD-02, imported 2026-10-29).
   { label: "Baloo 2 (rounded)", family: "Baloo 2", weights: [400, 500, 600, 700, 800] },
+  // Used by live products but never linked by the page, so customers saw a stand-in font (found 2026-12-31).
+  { label: "Alfa Slab One", family: "Alfa Slab One", weights: [400] },
+  { label: "Cinzel", family: "Cinzel", weights: [400, 700] },
+  { label: "Bangers", family: "Bangers", weights: [400] },
 ];
 
 /** Stylesheet URL for `families` (default: every font the tool offers). */

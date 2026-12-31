@@ -31,7 +31,7 @@ import { aiStyleId, aiStyleRef } from "../lib/photo-styles";
 import { ctServiceClient, type CtServiceClient, type CtSession } from "./supabase";
 import { ctDownload, ctUpload } from "./storage";
 import { processPhoto } from "./ai/photo";
-import { apimartAlerts } from "./ai/apimart";
+import { imageRouteAlerts } from "./ai/image-routes";
 import { strangerCalls } from "./public-guard";
 
 type CtAiStyleRow = Omit<CtAiStyle, "owner" | "can_edit">;
@@ -300,11 +300,11 @@ export async function takeAiQuota(ip: string): Promise<AiQuota> {
 
 /**
  * What looks wrong with the customers' AI photos right now, for the health check (public/prints-health, asked by the
- * team's alarm every 10 minutes): most of the day's drawings gone, calls from pages that are not ours, the paid route
- * resting or short of money. No counts of ours: the answer is public.
+ * team's alarm every 10 minutes): most of the day's drawings gone, calls from pages that are not ours, a paid image
+ * route resting or refusing its keys. No counts of ours: the answer is public.
  */
 export async function aiAlerts(): Promise<string[]> {
-  const out = apimartAlerts();
+  const out = imageRouteAlerts();
   if (strangerCalls() >= 20) out.push("calls from pages that are not ours");
   const { data } = (await ctServiceClient()
     ?.from("ct_ai_usage")

@@ -1,12 +1,12 @@
 /**
  * Run an AI photo style (a ct_ai_styles row) on the team's image model — GPT Image 2.5 on the company API
  * (server/pack-images.ts drawImage, quality high; asked 2026-10-15: no fal, no other model family). With
- * CT_AI_STYLE_PROVIDER=apimart the same family is drawn on APIMart first (ai/apimart.ts: paid, ~18 s instead of ~50),
- * the company API taking over whenever that fails (asked 2027-01-01; off by default). The prompt comes
+ * CT_IMAGE_ROUTES set, paid APIs of the same family draw it first (ai/image-routes.ts: ~20 s instead of ~50), the
+ * company API taking over whenever they fail (asked 2027-01-01). The prompt comes
  * from the stored row only — the caller supplies the customer's photo, never a prompt or a model. The row's style
  * reference pictures (params.refUrls) follow the photo as images 2, 3… (asked 2026-10-28, like the team's studio page).
  *
- * Env: CPA_API_KEY (CPA_BASE_URL) · CT_AI_STYLE_PROVIDER.
+ * Env: CPA_API_KEY (CPA_BASE_URL) · CT_IMAGE_ROUTES.
  */
 
 import type { CtAiStyle } from "../../types";
@@ -15,24 +15,14 @@ import { CT_AI_STYLE_CLEAR_BG_LINE, aiStyleAspectLine, aiStylePromptWithName, no
 import { drawImage } from "../pack-images";
 import { readImageInfo } from "../image-size";
 import type { ProviderImage } from "./providers";
-import { APIMART_MAX_REFS, drawApimart, takeApimart } from "./apimart";
+import { drawOnRoutes } from "./image-routes";
 
 type DrawStyle = (prompt: string, refs: string[], aspect: string, transparent: boolean) => Promise<{ data: Buffer; mime: string }>;
 
 export const drawStyleOnCpa: DrawStyle = (prompt, refs, aspect, transparent) => drawImage(CT_IMAGE_MODEL, prompt, refs, aspect, "pad", transparent);
 
-const drawStyle: DrawStyle = async (prompt, refs, aspect, transparent) => {
-  if (refs.length <= APIMART_MAX_REFS && (await takeApimart())) {
-    try {
-      return await drawApimart(prompt, refs, aspect, transparent);
-    } catch (e) {
-      // A painted backdrop is the caller's to handle (drawn again on white), not a fault of the route.
-      if (isNotTransparentError(e)) throw e;
-      console.warn("[ct] apimart failed, drawing on cpa:", e instanceof Error ? e.message : String(e));
-    }
-  }
-  return drawStyleOnCpa(prompt, refs, aspect, transparent);
-};
+const drawStyle: DrawStyle = async (prompt, refs, aspect, transparent) =>
+  (await drawOnRoutes(prompt, refs, aspect, transparent)) ?? drawStyleOnCpa(prompt, refs, aspect, transparent);
 
 const WHITE_BG = " Show only the subject, whole and centred, on a perfectly flat, solid pure white (#FFFFFF) background: no scenery, no shadow, no frame, no text.";
 const CLEAR_BG = " Show only the subject, whole and centred, on a fully transparent background: no scenery, no shadow, no frame, no text.";

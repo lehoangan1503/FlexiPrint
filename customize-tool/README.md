@@ -98,7 +98,7 @@ Tab dashboard: `src/app/dashboard/dashboard-client.tsx` → `view === "customize
      Mặc định `fal-ai/nano-banana/edit` (Gemini 2.5, $0.039/lượt, giống store đối thủ; lỗi/bị Google tắt thì server tự chạy lại bằng `fal-ai/nano-banana-2/edit` $0.08). Ai cũng xem/tạo; chỉ người tạo sửa/xoá style của mình; admin / superadmin sửa được tất cả.
      Vùng ảnh lưu style dạng `ai:<uuid>`; template publish chỉ chứa tên style — prompt/model không bao giờ ra storefront.
      Chống spam endpoint public: client chỉ gửi ảnh + region + ref; giới hạn/ngày theo IP (`CT_AI_IP_DAILY_LIMIT`, mặc định 12) và tổng (`CT_AI_DAILY_LIMIT`, mặc định 300) lưu trong Postgres; cache kết quả; `CT_ALLOWED_ORIGINS` tuỳ chọn (`CT_ORIGIN_MODE=log` = chỉ ghi log, chưa chặn; `server/public-guard.ts`).
-     Đường vẽ nhanh có trả tiền cho ảnh khách: `CT_AI_STYLE_PROVIDER=apimart` (mặc định tắt; `server/ai/apimart.ts`), hỏng / hết tiền / quá `CT_APIMART_DAILY_LIMIT` ảnh một ngày thì về API ảnh công ty.
+     Các hãng vẽ có trả tiền cho ảnh khách (APIMart, OpenAI, hãng khác): khai báo bằng env `CT_IMAGE_ROUTES` + `CT_ROUTE_<TÊN>_…`, dùng lần lượt hoặc chia tải, mỗi hãng nhiều khoá, trần ảnh mỗi ngày; hỏng hết thì về API ảnh công ty — `server/ai/image-routes.ts`.
    Không có bg-remover / FAL_KEY thì tách nền nhờ AI provider vẽ lại chủ thể trên nền trắng rồi trình duyệt key nền — ổn cho style vẽ, nhưng "Real photo" sẽ bị vẽ lại nhẹ.
    Endpoint public `public/photo/:id` chỉ nhận style/cut-out mà vùng đã bật trong bản publish mới nhất, có rate-limit đơn giản theo IP (30 lượt/10 phút/instance) + giới hạn/ngày cho style AI (ở trên).
 3. Storage dùng bucket `product-assets` sẵn có, đường dẫn `<uid>/customize-tool/<product>/<role>/…`.

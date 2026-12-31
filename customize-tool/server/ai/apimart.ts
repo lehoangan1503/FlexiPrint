@@ -8,7 +8,8 @@
  *   - a task that was accepted is never posted again — it is waited for, then given up
  *   - no money left / key refused, or several failures in a row → the route rests for a while (cpa draws)
  *
- * Env: APIMART_API_KEY · CT_APIMART_MODEL (gpt-image-2.5-flare) · CT_APIMART_QUALITY (medium)
+ * Env: APIMART_API_KEY · CT_APIMART_MODEL (gpt-image-2.5-sunburst: same price as -flare,
+ *      which drew the people and things of the style reference into the customer's picture, 2027-01-01) · CT_APIMART_QUALITY (medium)
  *      · CT_APIMART_DAILY_LIMIT (200) · CT_APIMART_TIMEOUT_S (90)
  */
 
@@ -98,7 +99,7 @@ export async function drawApimart(prompt: string, refs: string[], aspect: string
       method: "POST",
       headers: { ...headers, "Idempotency-Key": randomUUID() },
       body: JSON.stringify({
-        model: process.env.CT_APIMART_MODEL?.trim() || "gpt-image-2.5-flare",
+        model: process.env.CT_APIMART_MODEL?.trim() || "gpt-image-2.5-sunburst",
         quality: process.env.CT_APIMART_QUALITY?.trim() || "medium",
         prompt,
         size,

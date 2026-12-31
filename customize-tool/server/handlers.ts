@@ -51,8 +51,9 @@ import { listProviders } from "./ai/providers";
 import { PhotoConfigError, cachedAiResult, jobCutsOut, photoCapabilities, processPhoto, type PhotoJob, type PhotoResult } from "./ai/photo";
 import { sweepPhotoCache } from "./photo-cache";
 import { isAiStyleRef, isPhotoStyleRef } from "../lib/photo-styles";
-import { isAdmin, loadAiStyle, originAllowed, publicAiStyles, refundAiQuota, takeAiQuota, withOneRetry } from "./ai-styles";
+import { isAdmin, loadAiStyle, publicAiStyles, refundAiQuota, takeAiQuota, withOneRetry } from "./ai-styles";
 import { aiStylesConfigured } from "./ai/style-run";
+import { originAllowed } from "./public-guard";
 import { printPack, readPrintPackForm } from "./material";
 import { takePrintJob } from "./cart-print";
 import { deleteClipart, loadProductAssets } from "./library";
@@ -997,9 +998,10 @@ export async function publicTemplate(productId: string, version: number | null):
 }
 
 /** Customer photo / cart preview upload from the storefront. */
-export async function publicUpload(productId: string, form: FormData, ip: string): Promise<NextResponse> {
+export async function publicUpload(productId: string, form: FormData, ip: string, origin: string | null): Promise<NextResponse> {
   const db = ctServiceClient();
   if (!db) return publicError("SUPABASE_SERVICE_ROLE_KEY chưa được cấu hình", 501);
+  if (!originAllowed(origin, "upload")) return publicError("Origin not allowed", 403);
   // Only products that are actually live accept uploads.
   const live = await readLatestTemplate(db, productId);
   if (live === "error") return publicError(SERVER_BUSY, 503);
@@ -1153,7 +1155,7 @@ async function photoResponse(req: PhotoRequest, headers: Record<string, string>,
 export async function publicPhoto(productId: string, form: FormData, ip: string, origin: string | null): Promise<NextResponse> {
   const db = ctServiceClient();
   if (!db) return publicError("SUPABASE_SERVICE_ROLE_KEY chưa được cấu hình", 501);
-  if (!originAllowed(origin)) return publicError("Origin not allowed", 403);
+  if (!originAllowed(origin, "photo")) return publicError("Origin not allowed", 403);
   if (photoRateLimited(ip)) return publicError("Too many requests — please wait a few minutes.", 429);
   const parsed = await readPhotoRequest(form);
   if (typeof parsed === "string") return publicError(parsed, 400);

@@ -34,7 +34,8 @@ import { phoiPicks, phoiTaskKey } from "../lib/photo-task-key";
 import { isAiStyleRef, styleFamily } from "../lib/photo-styles";
 import { cachedAiResult, jobCutsOut, processPhoto, type PhotoJob, type PhotoResult } from "./ai/photo";
 import { aiStylesConfigured } from "./ai/style-run";
-import { aiQuotaLeft, loadAiStyle, originAllowed, refundAiQuota, takeAiQuota, withOneRetry, type AiQuota } from "./ai-styles";
+import { originAllowed } from "./public-guard";
+import { aiQuotaLeft, loadAiStyle, refundAiQuota, takeAiQuota, withOneRetry, type AiQuota } from "./ai-styles";
 import { loadBaseProduct } from "./base-products";
 import { CORS_HEADERS, NOT_PUBLISHED, photoInputError, photoRateLimited, publicError, publicJson, readLatestTemplate, readPhotoRequest, requestJob, SERVER_BUSY } from "./handlers";
 import { ctPublicUploadPath, ctUpload } from "./storage";
@@ -144,7 +145,7 @@ export async function createPhotoTask(productId: string, form: FormData, ip: str
   sweep();
   const db = ctServiceClient();
   if (!db) return publicError("SUPABASE_SERVICE_ROLE_KEY chưa được cấu hình", 501);
-  if (!originAllowed(origin)) return publicError("Origin not allowed", 403);
+  if (!originAllowed(origin, "task")) return publicError("Origin not allowed", 403);
   if (photoRateLimited(ip)) return publicError("Too many requests — please wait a few minutes.", 429);
   const parsed = await readPhotoRequest(form);
   if (typeof parsed === "string") return publicError(parsed, 400);
@@ -283,7 +284,7 @@ export async function requestTaskPhoi(id: string, body: unknown, origin: string 
   sweep();
   const db = ctServiceClient();
   if (!db) return publicError("SUPABASE_SERVICE_ROLE_KEY chưa được cấu hình", 501);
-  if (!originAllowed(origin)) return publicError("Origin not allowed", 403);
+  if (!originAllowed(origin, "phoi")) return publicError("Origin not allowed", 403);
   const task = tasks.get(id);
   if (!task) return publicError("This preview is no longer on the server — please upload the photo again.", 404);
   if (!task.state.photoUrl) return publicError("The photo is not ready yet", 409);

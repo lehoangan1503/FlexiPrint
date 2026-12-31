@@ -1,10 +1,12 @@
 /**
  * Run an AI photo style (a ct_ai_styles row) on the team's image model — GPT Image 2.5 on the company API
- * (server/pack-images.ts drawImage, quality high; asked 2026-10-15: no fal, no fallback model). The prompt comes
+ * (server/pack-images.ts drawImage, quality high; asked 2026-10-15: no fal, no other model family). With
+ * CT_AI_STYLE_PROVIDER=apimart the same family is drawn on APIMart first (ai/apimart.ts: paid, ~18 s instead of ~50),
+ * the company API taking over whenever that fails (asked 2027-01-01; off by default). The prompt comes
  * from the stored row only — the caller supplies the customer's photo, never a prompt or a model. The row's style
  * reference pictures (params.refUrls) follow the photo as images 2, 3… (asked 2026-10-28, like the team's studio page).
  *
- * Env: CPA_API_KEY (CPA_BASE_URL).
+ * Env: CPA_API_KEY (CPA_BASE_URL) · CT_AI_STYLE_PROVIDER.
  */
 
 import type { CtAiStyle } from "../../types";
@@ -13,6 +15,24 @@ import { CT_AI_STYLE_CLEAR_BG_LINE, aiStyleAspectLine, aiStylePromptWithName, no
 import { drawImage } from "../pack-images";
 import { readImageInfo } from "../image-size";
 import type { ProviderImage } from "./providers";
+import { APIMART_MAX_REFS, drawApimart, takeApimart } from "./apimart";
+
+type DrawStyle = (prompt: string, refs: string[], aspect: string, transparent: boolean) => Promise<{ data: Buffer; mime: string }>;
+
+export const drawStyleOnCpa: DrawStyle = (prompt, refs, aspect, transparent) => drawImage(CT_IMAGE_MODEL, prompt, refs, aspect, "pad", transparent);
+
+const drawStyle: DrawStyle = async (prompt, refs, aspect, transparent) => {
+  if (refs.length <= APIMART_MAX_REFS && (await takeApimart())) {
+    try {
+      return await drawApimart(prompt, refs, aspect, transparent);
+    } catch (e) {
+      // A painted backdrop is the caller's to handle (drawn again on white), not a fault of the route.
+      if (isNotTransparentError(e)) throw e;
+      console.warn("[ct] apimart failed, drawing on cpa:", e instanceof Error ? e.message : String(e));
+    }
+  }
+  return drawStyleOnCpa(prompt, refs, aspect, transparent);
+};
 
 const WHITE_BG = " Show only the subject, whole and centred, on a perfectly flat, solid pure white (#FFFFFF) background: no scenery, no shadow, no frame, no text.";
 const CLEAR_BG = " Show only the subject, whole and centred, on a fully transparent background: no scenery, no shadow, no frame, no text.";
@@ -37,8 +57,8 @@ export type StyleBackground = "clear" | "white" | "none";
 
 /** `name`: the customer's typed name — put in for [NAME] in the prompt, else added as "Name: …" at the very end when the
  * style's tick asks for it (params.askName). `more`: a multi-photo zone's other photos (CtPhotoConfig.multi), sent after
- * `image` — the customer's photos are images 1..N in upload order, the style's references after them. */
-export async function runStyleModel(style: CtAiStyle, image: ProviderImage | null, bg: StyleBackground, name?: string, more: ProviderImage[] = []): Promise<ProviderImage> {
+ * `image` (`draw`: the route, tests only) — the customer's photos are images 1..N in upload order, the style's references after them. */
+export async function runStyleModel(style: CtAiStyle, image: ProviderImage | null, bg: StyleBackground, name?: string, more: ProviderImage[] = [], draw: DrawStyle = drawStyle): Promise<ProviderImage> {
   const p = normalizeAiStyleParams(style.params);
   const info = image ? readImageInfo(image.data) : null;
   // A fixed ratio is said in the prompt (the image API picks its canvas from the prompt, not from `size`) and the
@@ -70,6 +90,6 @@ export async function runStyleModel(style: CtAiStyle, image: ProviderImage | nul
     : `\n\n${CT_AI_STYLE_CLEAR_BG_LINE}`;
   const shape = aiStyleAspectLine(p.aspect);
   const prompt = aiStylePromptWithName([head + body + tail, shape].filter(Boolean).join("\n\n"), p, name);
-  const out = await drawImage(CT_IMAGE_MODEL, prompt, [...photos, ...refs], aspect, "pad", bg === "clear");
+  const out = await draw(prompt, [...photos, ...refs], aspect, bg === "clear");
   return { data: out.data, mime: out.mime };
 }

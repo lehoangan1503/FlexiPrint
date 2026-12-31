@@ -140,15 +140,10 @@ function postLong(url: string, headers: Record<string, string>, body: string, ms
   });
 }
 
-/** The company image API (OpenAI-compatible, like services/comfy providers._cpa): references go as data URIs. */
-async function drawCpa(model: string, prompt: string, refs: string[], aspect: string, fit: "crop" | "pad" = "crop", transparent = false): Promise<{ data: Buffer; mime: string }> {
-  const key = process.env.CPA_API_KEY;
-  if (!key) throw new Error("Chưa cấu hình CPA_API_KEY");
-  const base = (process.env.CPA_BASE_URL || "https://cpa.next.lc/v1").replace(/\/+$/, "");
-  const { size, ratio } = cpaSize(aspect);
-  const images = await Promise.all(
-    // 17 = a mockup block's front picture + 16 of its own (lib/mockup-prompt CT_MOCKUP_BLOCK_REFS_MAX; 32 taken, measured 2026-11-23).
-    refs.slice(0, 17).map(async (u) => {
+/** Reference pictures (urls or data URIs) as data URIs, ready for an image model. */
+export async function imageRefUris(refs: string[], transparent: boolean): Promise<string[]> {
+  return Promise.all(
+    refs.map(async (u) => {
       const r = await fetch(u, { signal: AbortSignal.timeout(60_000) });
       if (!r.ok) throw new Error(`Ảnh tham khảo ${r.status}`);
       const mime = r.headers.get("content-type")?.split(";")[0] ?? "image/png";
@@ -157,11 +152,21 @@ async function drawCpa(model: string, prompt: string, refs: string[], aspect: st
       // black with a glow of the figure's colours (tested 2026-10-10) — the edit then no longer matches the master.
       if (!transparent && (await sharp(raw).metadata()).hasAlpha) {
         const flat = await sharp(raw).flatten({ background: "#ffffff" }).png().toBuffer();
-        return { image_url: `data:image/png;base64,${flat.toString("base64")}` };
+        return `data:image/png;base64,${flat.toString("base64")}`;
       }
-      return { image_url: `data:${mime};base64,${raw.toString("base64")}` };
+      return `data:${mime};base64,${raw.toString("base64")}`;
     }),
   );
+}
+
+/** The company image API (OpenAI-compatible, like services/comfy providers._cpa): references go as data URIs. */
+async function drawCpa(model: string, prompt: string, refs: string[], aspect: string, fit: "crop" | "pad" = "crop", transparent = false): Promise<{ data: Buffer; mime: string }> {
+  const key = process.env.CPA_API_KEY;
+  if (!key) throw new Error("Chưa cấu hình CPA_API_KEY");
+  const base = (process.env.CPA_BASE_URL || "https://cpa.next.lc/v1").replace(/\/+$/, "");
+  const { size, ratio } = cpaSize(aspect);
+  // 17 = a mockup block's front picture + 16 of its own (lib/mockup-prompt CT_MOCKUP_BLOCK_REFS_MAX; 32 taken, measured 2026-11-23).
+  const images = (await imageRefUris(refs.slice(0, 17), transparent)).map((image_url) => ({ image_url }));
   const body = JSON.stringify({ model, prompt, size, quality: "high", ...(transparent ? { background: "transparent", output_format: "png" } : {}), ...(images.length ? { images } : {}) });
   // The connection to cpa drops now and then (an-vm 2026-10-21: ETIMEDOUT after 1 s, ECONNRESET after ~30 s, a 524
   // from Cloudflare) while the API itself works: tried again a few times before the picture counts as failed.
@@ -199,9 +204,15 @@ async function drawCpa(model: string, prompt: string, refs: string[], aspect: st
   }
   const b64 = json.data?.[0]?.b64_json;
   if (!b64) throw new Error("cpa không trả ảnh");
-  // Cropped (centre) to the exact aspect the frame wants — or, for a picture nothing may be cut from (a master
-  // character sheet on white), padded with white to it.
-  let raw: Buffer = Buffer.from(b64, "base64");
+  return finishDrawing(Buffer.from(b64, "base64"), ratio, fit, transparent);
+}
+
+/**
+ * A model's picture made ready: a real, solid cut-out when `transparent` was asked (refused otherwise), then cropped
+ * (centre) to the exact aspect the frame wants — or, for a picture nothing may be cut from (a master character sheet
+ * on white), padded with white to it.
+ */
+export async function finishDrawing(raw: Buffer, ratio: number, fit: "crop" | "pad", transparent: boolean): Promise<{ data: Buffer; mime: string }> {
   if (transparent) {
     await assertTransparent(raw);
     raw = await solidAlpha(raw);

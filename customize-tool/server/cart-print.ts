@@ -22,6 +22,7 @@ import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { NextResponse } from "next/server";
+import { aiAlerts } from "./ai-styles";
 import { CT_CONFIG, CT_TABLES } from "../config";
 import type { CtCart, CtSelection, CtTemplate } from "../types";
 import { jsonError, publicJson } from "./handlers";
@@ -352,7 +353,7 @@ export async function printsHealth(): Promise<NextResponse> {
   const { data: products } = bad.length ? await db.from(CT_TABLES.products).select("id, sku, name").in("id", [...new Set(bad.map((j) => j.product_id))]).returns<Array<{ id: string; sku: string | null; name: string }>>() : { data: [] };
   const name = new Map((products ?? []).map((p) => [p.id, p.sku || p.name]));
   return publicJson(
-    { waiting: (data ?? []).filter((j) => j.status === "pending").length, bad: bad.map((j) => ({ id: j.id.slice(0, 8), product: name.get(j.product_id) ?? "", status: j.status, at: j.updated_at })) },
+    { waiting: (data ?? []).filter((j) => j.status === "pending").length, bad: bad.map((j) => ({ id: j.id.slice(0, 8), product: name.get(j.product_id) ?? "", status: j.status, at: j.updated_at })), ai: await aiAlerts() },
     200,
     { "Cache-Control": "no-store" },
   );

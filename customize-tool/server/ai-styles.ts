@@ -14,9 +14,8 @@
  *   - the ref must be offered by that zone in the latest published template
  *   - durable per-day caps per IP and in total (ct_ai_usage_hit), env
  *     CT_AI_DAILY_LIMIT (default 300) and CT_AI_IP_DAILY_LIMIT (default 12)
- *   - optional Origin allowlist CT_ALLOWED_ORIGINS (comma list, e.g.
- *     https://mystore.com,https://mystore.myshopify.com) — blocks other
- *     websites embedding the endpoint; curl can fake it, the caps can't be
+ *   - optional Origin allowlist CT_ALLOWED_ORIGINS (public-guard.ts) — blocks
+ *     other websites embedding the endpoint; curl can fake it, the caps can't be
  *   - identical requests are served from the result cache (server/ai/photo.ts)
  *     and don't count
  */
@@ -32,6 +31,8 @@ import { aiStyleId, aiStyleRef } from "../lib/photo-styles";
 import { ctServiceClient, type CtServiceClient, type CtSession } from "./supabase";
 import { ctDownload, ctUpload } from "./storage";
 import { processPhoto } from "./ai/photo";
+import { apimartAlerts } from "./ai/apimart";
+import { strangerCalls } from "./public-guard";
 
 type CtAiStyleRow = Omit<CtAiStyle, "owner" | "can_edit">;
 
@@ -251,16 +252,6 @@ function envInt(name: string, fallback: number): number {
   return Number.isInteger(v) && v > 0 ? v : fallback;
 }
 
-/** CT_ALLOWED_ORIGINS unset = any origin (the caps still apply). */
-export function originAllowed(origin: string | null): boolean {
-  const list = (process.env.CT_ALLOWED_ORIGINS ?? "")
-    .split(",")
-    .map((o) => o.trim().replace(/\/$/, ""))
-    .filter(Boolean);
-  if (!list.length) return true;
-  return origin !== null && list.includes(origin.replace(/\/$/, ""));
-}
-
 export type AiQuota = "ok" | "ip" | "total" | "unavailable";
 
 const ipBucketOf = (ip: string) => `ip:${createHash("sha256").update(ip).digest("hex").slice(0, 32)}`;
@@ -305,6 +296,24 @@ export async function takeAiQuota(ip: string): Promise<AiQuota> {
     .eq("bucket", "all")
     .maybeSingle<{ count: number }>();
   return (row?.count ?? 0) >= total ? "total" : "ip";
+}
+
+/**
+ * What looks wrong with the customers' AI photos right now, for the health check (public/prints-health, asked by the
+ * team's alarm every 10 minutes): most of the day's drawings gone, calls from pages that are not ours, the paid route
+ * resting or short of money. No counts of ours: the answer is public.
+ */
+export async function aiAlerts(): Promise<string[]> {
+  const out = apimartAlerts();
+  if (strangerCalls() >= 20) out.push("calls from pages that are not ours");
+  const { data } = (await ctServiceClient()
+    ?.from("ct_ai_usage")
+    .select("count")
+    .eq("day", new Date().toISOString().slice(0, 10))
+    .eq("bucket", "all")
+    .maybeSingle<{ count: number }>()) ?? { data: null };
+  if ((data?.count ?? 0) >= envInt("CT_AI_DAILY_LIMIT", 300) * 0.6) out.push("most of today's AI drawings are used");
+  return out;
 }
 
 /**

@@ -162,6 +162,7 @@ import type {
 } from "../types";
 import { ctServiceClient, ctSession, type CtSession } from "./supabase";
 import * as h from "./handlers";
+import { clientIp } from "./public-guard";
 import * as versions from "./studio-versions";
 import * as st from "./ai-styles";
 import * as lib from "./library";
@@ -231,8 +232,8 @@ async function dispatchPublic(req: NextRequest, path: string[]): Promise<NextRes
     const v = Number(req.nextUrl.searchParams.get("version"));
     return h.publicTemplate(id, Number.isInteger(v) && v > 0 ? v : null);
   }
-  const ip = () => req.headers.get("x-forwarded-for")?.split(",")[0]?.trim() || req.headers.get("x-real-ip") || "unknown";
-  if (resource === "uploads" && req.method === "POST") return h.publicUpload(id, await req.formData(), ip());
+  const ip = () => clientIp(req.headers);
+  if (resource === "uploads" && req.method === "POST") return h.publicUpload(id, await req.formData(), ip(), req.headers.get("origin"));
   if (resource === "carts" && req.method === "POST") return carts.publicCart(id, await req.text(), ip());
   if (resource === "photo" && req.method === "POST") return h.publicPhoto(id, await req.formData(), ip(), req.headers.get("origin"));
   if (resource === "quota" && req.method === "GET") return photoTasks.aiQuotaStatus(ip());

@@ -1830,6 +1830,8 @@ export interface CtPublishResponse {
 
 export interface CtPublicUploadResponse {
   url: string;
+  /** A preview of a product whose print file the server draws (server/cart-print.ts): where that file will be. */
+  printUrl?: string;
 }
 
 // ---------------------------------------------------------------------------
@@ -2878,6 +2880,9 @@ export interface CtCart {
   /** One per design; "" where that upload failed. */
   preview_urls: string[];
   print_urls: string[];
+  /** The server draws the print file: pending / done / failed (print_error = why); null = made on the customer's phone. */
+  print_status?: "pending" | "done" | "failed" | null;
+  print_error?: string | null;
   /** The line-item properties as sent to the cart, [name, value]. */
   properties: Array<[string, string]>;
   page_url: string | null;

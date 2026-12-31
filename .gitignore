@@ -18,6 +18,9 @@ integrations/agent-ide/secrets/
 tools/layer-kit/demo-*/
 backups/
 
+# Built by npm run build:print-worker
+/print-worker/
+
 # Local test scratch (Playwright scripts, login cookies) — never commit
 .scratch-e2e/
 .playwright-mcp/

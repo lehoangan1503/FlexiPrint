@@ -13,6 +13,7 @@ import { timingSafeEqual } from "node:crypto";
 import { NextResponse } from "next/server";
 import { CT_TABLES } from "../config";
 import type { CtCart, CtCartList } from "../types";
+import { queueCartPrint, sweepCartPrints } from "./cart-print";
 import { CORS_HEADERS, jsonError, publicError, publicJson } from "./handlers";
 import { r2KeyOfUrl } from "./r2";
 import { loadStores } from "./stores";
@@ -59,7 +60,8 @@ export async function publicCart(productId: string, raw: string, ip: string): Pr
   const properties = (Array.isArray(body.properties) ? body.properties : [])
     .filter((p): p is [string, string] => Array.isArray(p) && typeof p[0] === "string" && typeof p[1] === "string")
     .slice(0, MAX_PROPS)
-    .map(([k, v]) => [k.slice(0, 200), v.slice(0, 2000)]);
+    // The selection is JSON the print file is drawn from: cut short it is useless.
+    .map(([k, v]) => [k.slice(0, 200), v.slice(0, k.startsWith("_ct_selection") ? MAX_BODY : 2000)]);
   const { data: product } = await db
     .from(CT_TABLES.products)
     .select("name, sku, store_id")
@@ -67,7 +69,7 @@ export async function publicCart(productId: string, raw: string, ip: string): Pr
     .maybeSingle<{ name: string; sku: string | null; store_id: string | null }>();
   if (!product) return publicError("No such product", 404);
   const page = typeof body.page === "string" && /^https?:\/\//.test(body.page) ? body.page.slice(0, 1000) : null;
-  const { error } = await db.from(CT_TABLES.carts).insert({
+  const { data: row, error } = await db.from(CT_TABLES.carts).insert({
     product_id: productId,
     store_id: product.store_id,
     product_name: product.name,
@@ -77,8 +79,10 @@ export async function publicCart(productId: string, raw: string, ip: string): Pr
     properties,
     page_url: page,
     ip: ip.slice(0, 100),
-  });
+  }).select("id").single<{ id: string }>();
   if (error) return publicError(error.message, 500);
+  await queueCartPrint(db, row.id, productId);
+  void sweepCartPrints().catch(() => undefined);
   return publicJson({ ok: true }, 201);
 }
 
@@ -116,6 +120,7 @@ async function readCarts(db: CtSession["supabase"] | CtServiceClient, q: CartQue
 
 /** GET carts — the team. */
 export function listCarts(s: CtSession, q: CartQuery): Promise<NextResponse> {
+  void sweepCartPrints().catch(() => undefined);
   return readCarts(s.supabase, q);
 }
 

@@ -10,7 +10,8 @@
 import { useEffect, useMemo, useState } from "react";
 import { ctApi } from "../lib/api-client";
 import type { CtCart } from "../types";
-import { CtLightbox } from "./ui";
+import { serverPrints } from "../lib/server-print";
+import { CtButton, CtLightbox } from "./ui";
 
 const day = (d: Date) => d.toISOString().slice(0, 10);
 
@@ -21,6 +22,22 @@ export function CartsTab() {
   const [error, setError] = useState("");
   const [open, setOpen] = useState<{ images: Array<{ url: string; name: string }>; index: number } | null>(null);
 
+  const [asked, setAsked] = useState(0);
+  const waiting = !!carts?.some((c) => c.print_status === "pending");
+
+  // A file being drawn: look again until it is there.
+  useEffect(() => {
+    if (!waiting) return;
+    const timer = setInterval(() => setAsked((n) => n + 1), 10_000);
+    return () => clearInterval(timer);
+  }, [waiting]);
+
+  const remake = (id: string) =>
+    ctApi
+      .remakeCartPrint(id)
+      .then(() => (setError(""), setAsked((n) => n + 1)))
+      .catch((e: unknown) => setError(e instanceof Error ? e.message : String(e)));
+
   useEffect(() => {
     let live = true;
     ctApi
@@ -30,12 +47,13 @@ export function CartsTab() {
     return () => {
       live = false;
     };
-  }, [from, to]);
+  }, [from, to, asked]);
 
   const rows = useMemo(() => carts ?? [], [carts]);
   const filesOf = (c: CtCart) => [
     ...c.preview_urls.filter(Boolean).map((url, i) => ({ url, name: `Preview ${i + 1}` })),
-    ...c.print_urls.filter(Boolean).map((url, i) => ({ url, name: `File in ${i + 1}` })),
+    // Its url is known before the file is drawn.
+    ...(c.print_status === "pending" || c.print_status === "failed" ? [] : c.print_urls).filter(Boolean).map((url, i) => ({ url, name: `File in ${i + 1}` })),
   ];
 
   return (
@@ -76,6 +94,18 @@ export function CartsTab() {
                 <p className="text-muted-foreground">
                   {new Date(c.created_at).toLocaleString("vi-VN")} · {c.store?.name ?? c.store_id ?? "—"}
                 </p>
+                {c.print_status === "pending" ? (
+                  <p className="mt-1">Đang tạo file in…</p>
+                ) : c.print_status === "failed" || !c.print_urls.some(Boolean) ? (
+                  <div className="mt-1 flex flex-wrap items-center gap-2">
+                    <span className="font-medium text-destructive">Thiếu file in{c.print_error ? `: ${c.print_error}` : ""}</span>
+                    {serverPrints(c.product_id) && (
+                      <CtButton size="sm" variant="outline" onClick={() => void remake(c.id)}>
+                        Tạo lại file in
+                      </CtButton>
+                    )}
+                  </div>
+                ) : null}
                 {opts.length > 0 && (
                   <p className="mt-1 break-words text-muted-foreground">{opts.map(([k, v]) => `${k}: ${v}`).join(" · ")}</p>
                 )}

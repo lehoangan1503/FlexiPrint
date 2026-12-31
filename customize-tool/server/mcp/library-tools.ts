@@ -16,6 +16,7 @@ import { aiStyleRef } from "../../lib/photo-styles";
 import { fetchImage } from "../char/files";
 import * as lib from "../library";
 import * as fonts from "../fonts";
+import { remakeCartPrint } from "../cart-print";
 import { listCarts } from "../carts";
 import * as st from "../ai-styles";
 import * as printTpl from "../print-templates";
@@ -288,6 +289,18 @@ export const CT_MCP_LIBRARY_TOOLS: CtMcpTool[] = [
     callers: ["agent", "user"],
     run: async (ctx, args) =>
       json(await answer(await listCarts(await session(ctx, args), { from: str(args.from) || null, to: str(args.to) || null, store: str(args.store) || null, limit: Number(args.limit) || undefined }))),
+  },
+  {
+    name: "remake_cart_print",
+    description: "Draw a storefront cart's print file again on the server (button «Tạo lại file in» on /dashboard/carts) — for a cart whose print file is missing or failed. Answers at once; read list_carts after ~1 minute: print_status done (print_urls filled) or failed (print_error says why). Only products switched to server printing (now n06-POD-588); others answer an error.",
+    inputSchema: { type: "object", required: ["cart_id"], properties: { ...OPT_TASK_ARG, cart_id: { type: "string", description: "The cart's id from list_carts." } } },
+    callers: ["agent", "user"],
+    run: async (ctx, args) => {
+      const s = await session(ctx, args);
+      const id = str(args.cart_id);
+      if (!/^[0-9a-f-]{36}$/i.test(id)) throw new Error("cart_id must be the id from list_carts");
+      return json(await answer(await remakeCartPrint(s, id)));
+    },
   },
   {
     name: "list_fonts",

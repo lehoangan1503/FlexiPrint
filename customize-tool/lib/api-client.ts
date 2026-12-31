@@ -98,6 +98,8 @@ export const ctApi = {
 
   /** Shopify stores (server/stores.ts) + the one the user works on; the /dashboard switch sets it. */
   listStores: () => call<CtStoreList>("stores"),
+  /** «Tạo lại file in»: the server draws the cart's print file again (server/cart-print.ts). */
+  remakeCartPrint: (id: string) => call<{ ok: true }>(`carts/${id}/print`, { method: "POST" }),
   /** Storefront Add to cart log (server/carts.ts); from/to = YYYY-MM-DD or ISO. */
   listCarts: (q: { from?: string; to?: string; store?: string }) =>
     call<CtCartList>(`carts?${new URLSearchParams(Object.entries(q).filter(([, v]) => v) as Array<[string, string]>)}`),

@@ -194,6 +194,7 @@ import { fitArtworkToBase } from "./artwork-fit";
 import * as baseImport from "./base-import";
 import * as stores from "./stores";
 import * as carts from "./carts";
+import { remakeCartPrint } from "./cart-print";
 import { mcpEndpoint } from "./mcp/server";
 import { asJob, pollJob } from "./jobs";
 import { agentStatus, answerAgentTask, cancelAgentTask, createAgentTask, getAgentTask, listAgentTasks } from "./agent/tasks";
@@ -326,6 +327,7 @@ async function route(req: NextRequest, path: string[]): Promise<NextResponse> {
   if (head === "char") return dispatchChar(req, session, path);
   if (head === "stores" && !id && method === "GET") return stores.listStores(session);
   if (head === "carts" && !id && method === "GET") return carts.listCarts(session, cartQuery(req));
+  if (head === "carts" && id && UUID.test(id) && sub === "print" && method === "POST") return remakeCartPrint(session, id);
   if (head === "stores" && id === "current" && !sub && method === "PUT") return stores.setCurrentStore(session, await readJson<unknown>(req));
   // Import product base from a fulfiller (server/base-import.ts): Printbelle's API, Merchize through Teeinblue.
   if (head === "base-import" && id === "catalog" && !sub && method === "GET") {

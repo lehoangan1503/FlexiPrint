@@ -54,6 +54,7 @@ import { isAiStyleRef, isPhotoStyleRef } from "../lib/photo-styles";
 import { isAdmin, loadAiStyle, originAllowed, publicAiStyles, refundAiQuota, takeAiQuota, withOneRetry } from "./ai-styles";
 import { aiStylesConfigured } from "./ai/style-run";
 import { printPack, readPrintPackForm } from "./material";
+import { printUrlFor } from "./cart-print";
 import { deleteClipart, loadProductAssets } from "./library";
 import { renameProductFolder } from "./artworks";
 import { loadPriceTable } from "./price-tables";
@@ -1015,7 +1016,8 @@ export async function publicUpload(productId: string, form: FormData): Promise<N
   if (!info) return publicError("File không phải ảnh PNG/JPEG/WebP hợp lệ", 400);
   try {
     const url = await ctUpload(ctPublicUploadPath(productId, kind, info.mime), data, info.mime);
-    const body: CtPublicUploadResponse = { url };
+    const printUrl = kind === "preview" ? printUrlFor(productId, url) : undefined;
+    const body: CtPublicUploadResponse = { url, ...(printUrl ? { printUrl } : {}) };
     return publicJson(body, 201);
   } catch (e) {
     return publicError(e instanceof Error ? e.message : "Upload thất bại", 500);

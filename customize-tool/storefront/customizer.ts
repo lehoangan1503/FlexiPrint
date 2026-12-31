@@ -95,6 +95,7 @@ import {
 import { IDENTITY_TRANSFORM, itemPlacement, photoFrameBox, resolvePhotoFrame, shapeBounds } from "../lib/geometry";
 import { faceTargets } from "../lib/face-center";
 import { photoNameConfig } from "../lib/photo-name";
+import { serverPrints } from "../lib/server-print";
 import { filterBlob, processName, processPhoto, shrinkImage } from "../lib/photo-process";
 import { isAiStyleRef, styleEngine, styleFamily, styleFilter, styleLabel } from "../lib/photo-styles";
 import { phoiPicks, phoiTaskKey } from "../lib/photo-task-key";
@@ -233,6 +234,8 @@ interface MultiSlot {
 }
 
 const PREVIEW_MAX_PX = 1200;
+/** From this share of the photo's visible pixels cut off, the customer is asked first. */
+const CUT_WARN_SHARE = 0.003;
 const PHOTO_MAX_PX = 3000;
 
 // ---------------------------------------------------------------------------
@@ -2680,6 +2683,29 @@ export class Customizer {
       free([]);
       close();
     });
+    // Part of the person falls outside the photo's box (order #CRD1005: the top of a hat): say so before it is used.
+    let cutAccepted = false;
+    const cutBar = el("div", { class: "ct-dialog__cut", role: "alert", hidden: true });
+    const cutFix = el("button", { type: "button", class: "ct-btn ct-btn--primary", text: this.t("cutFix", "Show the whole photo") });
+    const cutKeep = el("button", { type: "button", class: "ct-btn ct-btn--ghost", text: this.t("cutKeep", "Keep it this way") });
+    cutBar.append(el("span", { text: this.t("cutWarning", "Part of your photo is cut off and will not be printed.") }), cutFix, cutKeep);
+    cutFix.addEventListener("click", () => {
+      t = { ...IDENTITY_TRANSFORM };
+      cutBar.hidden = true;
+      void draw();
+    });
+    cutKeep.addEventListener("click", () => {
+      cutAccepted = true;
+      cutBar.hidden = true;
+      applyNow();
+    });
+    apply.addEventListener("click", () => {
+      if (!photoUrl || cutAccepted || !serverPrints(this.tpl.productId)) return applyNow();
+      void this.photoCutShare(zoneNow(), photoUrl, t).then((share) => {
+        if (share < CUT_WARN_SHARE) applyNow();
+        else cutBar.hidden = false;
+      });
+    });
     const applyNow = () => {
       if (!photoUrl) return;
       if (photoCount() < need) {
@@ -2700,7 +2726,6 @@ export class Customizer {
       // Start uploading now so Add to cart finds them done.
       for (const url of new Set([photoUrl, sourceUrl, ...(sources ?? [])])) if (url) void this.uploadLocal(url).catch(() => undefined);
     };
-    apply.addEventListener("click", applyNow);
 
     // "Keep browsing": the dialogs close, the task goes on; its photo goes in by itself when it is ready (a photo
     // already there with a new placement goes in now, its piece is drawn again in the background).
@@ -2757,6 +2782,7 @@ export class Customizer {
       el("div", { class: "ct-dialog__head" }, [el("strong", { text: cfg.label }), status]),
       stageBox,
       el("div", { class: "ct-dialog__controls" }, controls),
+      cutBar,
       el("div", { class: "ct-dialog__foot" }, [cancel, apply]),
     );
     // Esc closes the dialog. The file input's own "cancel" (picker dismissed)
@@ -2779,6 +2805,40 @@ export class Customizer {
     void draw();
   }
 
+  /** Share (0–1) of the photo's visible pixels that its box cuts off at placement `t`; 0 when it can't be read. */
+  private async photoCutShare(zone: CtRegion, url: string, t: CtTransform): Promise<number> {
+    try {
+      const img = await loadImage(url);
+      const k = 200 / Math.max(img.naturalWidth, img.naturalHeight);
+      const c = document.createElement("canvas");
+      c.width = Math.max(1, Math.round(img.naturalWidth * k));
+      c.height = Math.max(1, Math.round(img.naturalHeight * k));
+      const ctx = c.getContext("2d")!;
+      ctx.drawImage(img, 0, 0, c.width, c.height);
+      const px = ctx.getImageData(0, 0, c.width, c.height).data;
+      const f = photoFrameBox(shapeBounds(zone.shape), resolvePhotoFrame(zone.config.photo, zone.shape, { width: img.naturalWidth, height: img.naturalHeight }));
+      const m = f.margin;
+      const p = itemPlacement({ x: -f.w / 2 + m, y: -f.h / 2 + m, w: Math.max(1, f.w - 2 * m), h: Math.max(1, f.h - 2 * m) }, img.naturalWidth, img.naturalHeight, t, zone.config.photo.fit);
+      const a = (p.rotation * Math.PI) / 180;
+      let seen = 0;
+      let cut = 0;
+      for (let y = 0; y < c.height; y++) {
+        for (let x = 0; x < c.width; x++) {
+          if (px[(y * c.width + x) * 4 + 3] < 32) continue;
+          seen++;
+          const lx = ((x + 0.5) / c.width - 0.5) * p.w;
+          const ly = ((y + 0.5) / c.height - 0.5) * p.h;
+          const fx = p.cx + lx * Math.cos(a) - ly * Math.sin(a);
+          const fy = p.cy + lx * Math.sin(a) + ly * Math.cos(a);
+          if (Math.abs(fx) > f.w / 2 || Math.abs(fy) > f.h / 2) cut++;
+        }
+      }
+      return seen ? cut / seen : 0;
+    } catch {
+      return 0;
+    }
+  }
+
   /** Public URL for a photo; blob: URLs are uploaded once and remembered. */
   private uploadLocal(url: string): Promise<string> {
     if (!url.startsWith("blob:") || this.previewMode) return Promise.resolve(url);
@@ -2796,14 +2856,19 @@ export class Customizer {
   }
 
   private async upload(blob: Blob, kind: "photo" | "preview" | "print"): Promise<string> {
-    if (!this.uploadUrl) return URL.createObjectURL(blob);
+    return (await this.uploadFile(blob, kind)).url;
+  }
+
+  /** `printUrl` (a preview only): the server draws the print file itself, it will be there. */
+  private async uploadFile(blob: Blob, kind: "photo" | "preview" | "print"): Promise<{ url: string; printUrl?: string }> {
+    if (!this.uploadUrl) return { url: URL.createObjectURL(blob) };
     const body = new FormData();
     body.append("file", blob, `${kind}.${blob.type === "image/png" ? "png" : "jpg"}`);
     body.append("kind", kind);
     const res = await fetch(this.uploadUrl, { method: "POST", body, mode: "cors" });
-    const json = (await res.json().catch(() => ({}))) as { url?: string; error?: string };
+    const json = (await res.json().catch(() => ({}))) as { url?: string; printUrl?: string; error?: string };
     if (!res.ok || !json.url) throw new Error(json.error ?? `HTTP ${res.status}`);
-    return json.url;
+    return { url: json.url, printUrl: json.printUrl };
   }
 
   // ------------------------------------------------------------- add to cart
@@ -2837,20 +2902,30 @@ export class Customizer {
       const designs = await this.finalDesigns();
       // One flattened preview per design (the order's artwork); the order still carries every choice without them.
       const previews: string[] = [];
+      const drawnByServer: string[] = [];
       for (const selection of designs) {
         let url = "";
+        let printUrl = "";
         try {
           const c = await this.product(selection, PREVIEW_MAX_PX);
-          url = await this.upload(await canvasToBlob(c, "image/png"), "preview");
+          const sent = await this.uploadFile(await canvasToBlob(c, "image/png"), "preview");
+          url = sent.url;
+          printUrl = sent.printUrl ?? "";
         } catch (err) {
           console.warn("[ct] preview upload failed", err);
         }
         previews.push(url);
+        drawnByServer.push(printUrl);
       }
-      // The print file of each design, full size — what goes to the printer as it is.
+      // The print file of each design, full size — what goes to the printer as it is. A product the server draws it
+      // for (server/cart-print.ts) makes nothing here: the customer does not wait for a ~60 MB upload.
       const prints: string[] = [];
-      for (const selection of designs) {
-        let url = "";
+      for (const [i, selection] of designs.entries()) {
+        let url = drawnByServer[i];
+        if (url) {
+          prints.push(url);
+          continue;
+        }
         try {
           url = await this.upload(await canvasToBlob(await this.printFile(selection), "image/png"), "print");
         } catch (err) {

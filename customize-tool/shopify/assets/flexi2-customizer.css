@@ -287,6 +287,9 @@
 .ct-dialog__empty { position: absolute; inset: auto 0 16px; text-align: center; color: rgba(0, 0, 0, .6); font-size: 14px; }
 .ct-dialog__empty[hidden] { display: none; }
 .ct-dialog__controls { display: flex; flex-wrap: wrap; align-items: center; gap: 14px 20px; padding: 14px 18px; }
+.ct-dialog__cut { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; margin: 0 18px 12px; padding: 10px 12px; border: 1px solid #b45309; border-radius: 8px; background: #fffbeb; color: #78350f; font-size: 14px; }
+.ct-dialog__cut[hidden] { display: none; }
+.ct-dialog__cut > span { flex: 1 1 200px; }
 .ct-dialog__foot { display: flex; justify-content: flex-end; gap: 10px; padding: 0 18px 16px; }
 .ct-dialog .ct-btn--primary { background: var(--ct-accent, #e5793b); color: #fff; }
 .ct-dialog__busy {

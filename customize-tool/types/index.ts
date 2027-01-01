@@ -1054,6 +1054,62 @@ export interface CtPhotoTask {
   phoiPending: string | null;
   error: string | null;
   updatedAt: string;
+  /** Seconds the photo should take in all, from the start of the task (server/photo-log.ts) — the store's progress bar. */
+  expect?: number;
+}
+
+/** One attempt on one image API. */
+export interface CtPhotoDraw {
+  route: string;
+  model: string;
+  ms: number;
+  ok: boolean;
+  error?: string;
+}
+
+/** ct_photo_log (migration 056): one AI picture asked from a store. */
+export interface CtPhotoLogRow {
+  id: string;
+  created_at: string;
+  /** The page's host (caridora.com). */
+  site: string | null;
+  product_id: string;
+  product_name: string | null;
+  sku: string | null;
+  style_id: string;
+  style_name: string | null;
+  /** The customer's photos sent; 0 = a typed name only. */
+  photos: number;
+  /** Drawn before: served at once. */
+  cached: boolean;
+  /** lost = still running when the server restarted. */
+  status: "running" | "done" | "failed" | "lost";
+  route: string | null;
+  model: string | null;
+  draws: CtPhotoDraw[];
+  draw_ms: number | null;
+  total_ms: number | null;
+  photo_url: string | null;
+  error: string | null;
+}
+
+/** One image API's usual time, upload to finished picture. */
+export interface CtPhotoRouteStat {
+  route: string;
+  model: string;
+  pictures: number;
+  median_ms: number | null;
+  p90_ms: number | null;
+  max_ms: number | null;
+  failed_tries: number;
+}
+
+/** GET photo-log */
+export interface CtPhotoLogList {
+  rows: CtPhotoLogRow[];
+  stats: CtPhotoRouteStat[];
+  /** More rows than were read. */
+  capped: boolean;
 }
 
 export interface CtPhotoTaskPhoi {

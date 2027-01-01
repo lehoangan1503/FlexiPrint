@@ -18,6 +18,7 @@ import * as lib from "../library";
 import * as fonts from "../fonts";
 import { remakeCartPrint } from "../cart-print";
 import { listCarts } from "../carts";
+import { listPhotoLog } from "../photo-log";
 import * as st from "../ai-styles";
 import * as printTpl from "../print-templates";
 import { khuonAi } from "../print-khuon";
@@ -289,6 +290,29 @@ export const CT_MCP_LIBRARY_TOOLS: CtMcpTool[] = [
     callers: ["agent", "user"],
     run: async (ctx, args) =>
       json(await answer(await listCarts(await session(ctx, args), { from: str(args.from) || null, to: str(args.to) || null, store: str(args.store) || null, limit: Number(args.limit) || undefined }))),
+  },
+  {
+    name: "list_photo_times",
+    description:
+      "How long each customer's AI picture took on the stores (dashboard tab «Thời gian vẽ ảnh»), newest first: site, product, style, total_ms (upload received → picture ready), draws = every attempt on every image API with its ms and error, status running / done / failed / lost (server restarted). stats = per image API: pictures, median_ms, p90_ms, max_ms, failed_tries. cached = drawn before, served at once (not in stats).",
+    inputSchema: {
+      type: "object",
+      properties: {
+        ...OPT_TASK_ARG,
+        from: { type: "string", description: "ISO date/time, inclusive." },
+        to: { type: "string", description: "ISO date/time, inclusive." },
+        site: { type: "string", description: "The store's host, e.g. caridora.com." },
+        status: { type: "string", description: "Only running | done | failed | lost." },
+        limit: { type: "number", description: "Rows read, newest first (default 500, ≤ 1000)." },
+      },
+    },
+    callers: ["agent", "user"],
+    run: async (ctx, args) =>
+      json(
+        await answer(
+          await listPhotoLog(await session(ctx, args), { from: str(args.from) || null, to: str(args.to) || null, site: str(args.site) || null, status: str(args.status) || null, limit: Number(args.limit) || undefined }),
+        ),
+      ),
   },
   {
     name: "remake_cart_print",

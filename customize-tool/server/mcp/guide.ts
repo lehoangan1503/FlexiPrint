@@ -192,6 +192,8 @@ What the web page does, a tool does — through the same handler, so the same ow
   print files; "what did customers design / leave in the cart" starts here. print_status (the server draws the file
   after Add to cart, ~1 minute; link /print/<id>.png): pending / done / failed + print_error; missing or failed → remake_cart_print {cart_id}, then read
   list_carts again after ~1 minute.
+- How long customers wait for their AI picture (Thời gian vẽ ảnh): list_photo_times {from?, to?, site?, status?} — "is the
+  image API slow / failing", "which API drew this"; stats has each API's usual time, rows[].draws every attempt.
 - Products: clone_product (Nhân bản — a copy without mockups, SKU or Shopify link), update_product also main_asset_id
   (Đặt làm chính), thumbnail_url, notes, samples (the default picks: list_product_options default_picks, by region
   id), update_asset (rename, swatch colour, move a variant to another group) / delete_asset (ask first; a mockup →

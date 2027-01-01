@@ -48,6 +48,7 @@ import { ctLibraryPath, ctPublicUploadPath, ctRemove, ctStoragePath, ctUpload } 
 import { buildTemplate } from "../lib/template";
 import { readImageInfo } from "./image-size";
 import { listProviders } from "./ai/providers";
+import { startPhotoLog } from "./photo-log";
 import { PhotoConfigError, cachedAiResult, jobCutsOut, photoCapabilities, processPhoto, type PhotoJob, type PhotoResult } from "./ai/photo";
 import { sweepPhotoCache } from "./photo-cache";
 import { isAiStyleRef, isPhotoStyleRef } from "../lib/photo-styles";
@@ -1180,15 +1181,24 @@ export async function publicPhoto(productId: string, form: FormData, ip: string,
   const job = requestJob(parsed, style as CtAiStyleRef, aiStyle);
   // Same photo + same style version = already paid for: served from the cache, not counted.
   const hit = await cachedAiResult(job);
-  if (hit) return imageResponse(hit, CORS_HEADERS, jobCutsOut(job));
+  const startLog = () =>
+    startPhotoLog(db, { id: crypto.randomUUID(), origin, productId, styleId: aiStyle.id, styleName: aiStyle.name, photos: parsed.data ? 1 + parsed.more.length : 0, cached: !!hit });
+  if (hit) {
+    startLog().done(null);
+    return imageResponse(hit, CORS_HEADERS, jobCutsOut(job));
+  }
   const quota = await takeAiQuota(ip);
   if (quota === "ip") return publicError("Daily limit reached for AI styles — please try again tomorrow.", 429);
   if (quota === "total") return publicError("AI styles are busy right now — please try again later.", 429);
   if (quota === "unavailable") return publicError("AI styles unavailable (spend cap not configured — run migration 003)", 503);
   // A timeout / dropped connection is tried once more; a drawing that still fails is given back (2026-11-27).
+  const log = startLog();
   try {
-    return imageResponse(await withOneRetry("public photo", () => processPhoto(job)), CORS_HEADERS, jobCutsOut(job));
+    const out = await log.run(() => withOneRetry("public photo", () => processPhoto(job)));
+    log.done(null);
+    return imageResponse(out, CORS_HEADERS, jobCutsOut(job));
   } catch (e) {
+    log.failed(e);
     await refundAiQuota(ip);
     const status = e instanceof PhotoConfigError ? 501 : 502;
     return NextResponse.json({ error: e instanceof Error ? e.message : "Xử lý ảnh thất bại" }, { status, headers: CORS_HEADERS });

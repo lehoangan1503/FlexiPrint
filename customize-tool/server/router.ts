@@ -62,6 +62,7 @@
  *   POST   public/tasks/:productId       multipart: file, region, style, cutout, mainId, selection → 202 { task } (server/photo-tasks.ts)
  *   GET    public/tasks/:taskId          → { task: CtPhotoTask }
  *   POST   public/tasks/:taskId/phoi     { mainId, transform, selection, optionId } → { task } (the phôi again for that design)
+ *   GET    photo-log?from=&to=&site=&status=&limit= → { rows, stats } how long each customer picture took (server/photo-log.ts)
  *   GET    public/quota/:productId       → { limit, left } AI drawings the customer has left today (multi-photo popup)
  *   (public/photo + public/tasks take several "file" fields for a multi-photo zone, CtPhotoConfig.multi — images 1..N)
  *   POST   products/:id/photo-multi      { on, max?, layer?, exact? } several photos in one photo zone (MCP set_photo_multi)
@@ -175,6 +176,7 @@ import * as artworks from "./artworks";
 import * as artworkLink from "./artwork-link";
 import * as versionPhoi from "./version-phoi";
 import * as photoTasks from "./photo-tasks";
+import { listPhotoLog } from "./photo-log";
 import * as fonts from "./fonts";
 import * as productMockups from "./product-mockups";
 import * as mockupSamples from "./mockup-samples";
@@ -329,6 +331,8 @@ async function route(req: NextRequest, path: string[]): Promise<NextResponse> {
   if (head === "char") return dispatchChar(req, session, path);
   if (head === "stores" && !id && method === "GET") return stores.listStores(session);
   if (head === "carts" && !id && method === "GET") return carts.listCarts(session, cartQuery(req));
+  if (head === "photo-log" && !id && method === "GET")
+    return listPhotoLog(session, { ...cartQuery(req), site: req.nextUrl.searchParams.get("site"), status: req.nextUrl.searchParams.get("status") });
   if (head === "carts" && id && UUID.test(id) && sub === "print" && method === "POST") return remakeCartPrint(session, id);
   if (head === "stores" && id === "current" && !sub && method === "PUT") return stores.setCurrentStore(session, await readJson<unknown>(req));
   // Import product base from a fulfiller (server/base-import.ts): Printbelle's API, Merchize through Teeinblue.

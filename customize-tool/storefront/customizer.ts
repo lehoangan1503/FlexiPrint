@@ -100,6 +100,7 @@ import { filterBlob, processName, processPhoto, shrinkImage } from "../lib/photo
 import { isAiStyleRef, styleEngine, styleFamily, styleFilter, styleLabel } from "../lib/photo-styles";
 import { phoiPicks, phoiTaskKey } from "../lib/photo-task-key";
 import { addTask, getTask, latestForPage, onTasks, progressOf, TASK_PARAM, tasksForPage, taskWorking, updateTask, type CtStoredTask } from "./tasks";
+import { lastExpect, rememberExpect } from "./progress";
 import { createMagicLoader, type MagicLoader, type MagicStep, type MagicWait } from "./magic-loader";
 
 interface VariantInfo {
@@ -1362,12 +1363,14 @@ export class Customizer {
    * The task's photo once ALL of it is done — the phôi too (2026-11-10: the customer sees the acrylic piece at once,
    * not the flat photo first). A phôi that could not be drawn still gives the photo (its error stays on the task).
    */
-  private taskResult(id: string, onStage?: (stage: CtPhotoTask["stage"]) => void): Promise<string> {
-    let last: CtPhotoTask["stage"] | null = null;
+  private taskResult(id: string, onTurn?: (task: CtPhotoTask) => void): Promise<string> {
+    let last = "";
     return this.untilTask(id, (t) => {
-      if (t.stage !== last) {
-        last = t.stage;
-        onStage?.(t.stage);
+      // A new step, or a new wait for the same one.
+      const now = `${t.stage} ${t.expect ?? ""}`;
+      if (now !== last) {
+        last = now;
+        onTurn?.(t);
       }
       return t.photoUrl && !taskWorking(t) ? t.photoUrl : null;
     });
@@ -2362,9 +2365,17 @@ export class Customizer {
             const stored = await this.startPhotoTask(r, blob, next, optionId, nameFor(next), await extraBlobs());
             taskOf.set(next, stored.id);
             // Ready when the acrylic piece is drawn too; the loader's lines follow the task's step.
-            return this.taskResult(stored.id, (stage) => {
+            return this.taskResult(stored.id, (task) => {
+              if (style !== next || magic.root.hidden) return;
               // The photo is drawn, the acrylic piece is next: the bar is at least at the "Painting" mark.
-              if (stage === "phoi" && style === next && !magic.root.hidden) magic.reach(75);
+              if (task.stage === "phoi") {
+                magic.reach(75);
+                magic.retime(60);
+              } else if (task.stage === "style" && task.expect) {
+                // What the image API drawing it usually takes, told again when another one takes over. +1: the last ask.
+                magic.retime(task.expect + 1 - (Date.now() - stored.createdAt) / 1000);
+                if (task.expect >= 5) rememberExpect(task.expect);
+              }
             });
           })()
         : engine === "none" && !cfg.cutout
@@ -2402,7 +2413,7 @@ export class Customizer {
         const faceFirst = styleFamily(next) === "face" && !renders.has("face");
         const ai = !cutoutOnly && !faceFirst && styleEngine(next) === "server";
         const name = styleLabel(next, this.tpl.aiStyles);
-        // An AI redraw takes about 90 s on average (asked 2026-11-25): the bar reaches 90 % then, the line follows it.
+        // The bar starts at last time's wait and is set right once the server has the photo (2027-01-02); the line follows it.
         const aiSteps: MagicStep[] = [
           { at: 15, text: this.t("waitStep15", "Finding your pet's face…") },
           { at: 35, text: this.t("waitStep35", "Sketching the outline by hand…") },
@@ -2412,7 +2423,7 @@ export class Customizer {
         setBusy(
           true,
           ai
-            ? { text: this.t("waitStep0", "Uploading your photo…"), steps: aiSteps, expect: 90 }
+            ? { text: this.t("waitStep0", "Uploading your photo…"), steps: aiSteps, expect: lastExpect() + 2 }
             : { text: cutoutOnly || faceFirst ? this.t("removingBg", "Removing background…") : `${this.t("creating", "Creating")} ${name}…`, expect: 10 },
           // The editor preview shows the store's wait too (2026-11-10): Buy More, the products below.
           !ai ? "stage" : this.usesTasks(r, next) || this.previewMode ? "background" : "here",

@@ -22,6 +22,7 @@
  */
 
 import { finishDrawing, imageRefUris } from "../pack-images";
+import { noteDraw } from "../photo-log";
 import { ctServiceClient } from "../supabase";
 import { drawApimart } from "./apimart";
 import { drawOpenAi } from "./openai-images";
@@ -134,12 +135,12 @@ function turn(id: string): number {
   return n;
 }
 
-/** The routes to try for one picture, in order. */
-function order(routes: ImageRoute[]): ImageRoute[] {
+/** The routes to try for one picture, in order (`peek`: only asking, nobody's turn is used). */
+function order(routes: ImageRoute[], peek = false): ImageRoute[] {
   const up = routes.filter((r) => awake(r.name) && r.keys.some((k) => awake(keyId(r, k))));
   if (text("CT_IMAGE_ROTATE").toLowerCase() !== "spread" || up.length < 2) return up;
   const wheel = up.flatMap((r) => Array.from({ length: r.weight }, () => r));
-  const first = wheel[turn("routes") % wheel.length];
+  const first = wheel[(peek ? (turns.get("routes") ?? 0) : turn("routes")) % wheel.length];
   return [first, ...up.filter((r) => r !== first)];
 }
 
@@ -187,6 +188,11 @@ export async function drawOnRoute(r: ImageRoute, key: string, prompt: string, re
   return finishDrawing(raw, ratio, !transparent && Math.abs(w / h / ratio - 1) < 0.03 ? "crop" : "pad", transparent);
 }
 
+/** The route the next picture would be tried on first; null = cpa. */
+export function nextImageRoute(): { name: string; model: string } | null {
+  return order(imageRoutes(), true)[0] ?? null;
+}
+
 /** One picture on the paid routes; null = none is on, awake and within its day: the caller draws on cpa. */
 export async function drawOnRoutes(prompt: string, refs: string[], aspect: string, transparent: boolean): Promise<{ data: Buffer; mime: string } | null> {
   if (refs.length > MAX_REFS) return null;
@@ -200,7 +206,7 @@ export async function drawOnRoutes(prompt: string, refs: string[], aspect: strin
       if (!(await takeDaily(r))) break;
       const t = Date.now();
       try {
-        const out = await drawOnRoute(r, key, prompt, refs, aspect, transparent, Math.min(end, t + r.timeoutMs));
+        const out = await noteDraw(r.name, r.model, () => drawOnRoute(r, key, prompt, refs, aspect, transparent, Math.min(end, t + r.timeoutMs)));
         fails.set(r.name, 0);
         console.log(`[ct] image route ${keyId(r, key)} ${r.model} ${r.quality}: ${((Date.now() - t) / 1000).toFixed(1)} s`);
         return out;

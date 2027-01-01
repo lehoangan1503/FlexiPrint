@@ -33,7 +33,10 @@ import { fadeCroppedEdgesData, keyOutBackdrop, opaqueBox } from "../lib/pixel-op
 import { phoiPicks, phoiTaskKey } from "../lib/photo-task-key";
 import { isAiStyleRef, styleFamily } from "../lib/photo-styles";
 import { cachedAiResult, jobCutsOut, processPhoto, type PhotoJob, type PhotoResult } from "./ai/photo";
+import { nextImageRoute } from "./ai/image-routes";
 import { aiStylesConfigured } from "./ai/style-run";
+import { CT_IMAGE_MODEL } from "../lib/image-models";
+import { expectedSeconds, startPhotoLog } from "./photo-log";
 import { originAllowed } from "./public-guard";
 import { aiQuotaLeft, loadAiStyle, refundAiQuota, takeAiQuota, withOneRetry, type AiQuota } from "./ai-styles";
 import { loadBaseProduct } from "./base-products";
@@ -171,13 +174,21 @@ export async function createPhotoTask(productId: string, form: FormData, ip: str
   }
 
   const id = crypto.randomUUID();
+  const route = nextImageRoute();
+  const expect = hit ? 3 : expectedSeconds(route?.name ?? "cpa", route?.model ?? CT_IMAGE_MODEL);
   const task: Task = {
     ip,
     at: Date.now(),
     fadeCrop: cfg.fadeCrop,
-    state: { id, productId, regionId: region.id, style, stage: "style", photoUrl: null, sourceUrl: null, phoi: null, phoiPending: null, error: null, updatedAt: new Date().toISOString() },
+    state: { id, productId, regionId: region.id, style, stage: "style", photoUrl: null, sourceUrl: null, phoi: null, phoiPending: null, error: null, updatedAt: new Date().toISOString(), expect },
   };
   tasks.set(id, task);
+  const log = startPhotoLog(
+    db,
+    { id, origin, productId, styleId: aiStyle.id, styleName: aiStyle.name, photos: parsed.data ? 1 + parsed.more.length : 0, cached: !!hit },
+    // Another image API takes over: the customer's bar is told the new wait.
+    (seconds) => seconds !== task.state.expect && touch(task, { expect: seconds }),
+  );
   const mainId = versionOf(tpl, form.get("mainId"));
   const selection = readSelection(parseJson(form.get("selection")));
   const optionId = typeof form.get("optionId") === "string" && form.get("optionId") ? String(form.get("optionId")) : null;
@@ -190,7 +201,7 @@ export async function createPhotoTask(productId: string, form: FormData, ip: str
     let moreUrls: string[] = [];
     try {
       // A timeout / dropped connection (busy server, 2026-11-27) is tried once more before the task fails.
-      const out = hit ?? (await withOneRetry(`photo task ${id}`, () => processPhoto(job)));
+      const out = hit ?? (await log.run(() => withOneRetry(`photo task ${id}`, () => processPhoto(job))));
       const png = await finishPhoto(out, jobCutsOut(job), cfg.fadeCrop, styleFamily(style) === "face", targets);
       // A name-only zone has no upload to keep.
       [photoUrl, sourceUrl] = await withOneRetry(`photo task ${id} upload`, () =>
@@ -204,10 +215,12 @@ export async function createPhotoTask(productId: string, form: FormData, ip: str
         moreUrls = await withOneRetry(`photo task ${id} uploads`, () => Promise.all(parsed.more.map((m) => ctUpload(ctPublicUploadPath(productId, "source", m.mime), m.data, m.mime))));
     } catch (e) {
       // The customer got no picture: the drawing counted for it is given back.
+      log.failed(e);
       if (!hit) await refundAiQuota(ip);
       touch(task, { stage: "failed", error: e instanceof Error ? e.message : String(e) });
       return;
     }
+    log.done(photoUrl);
     try {
       // The phôi with the photo only when the deploy ticked "Phôi AI có ảnh khách" (off by default, 2026-11-10).
       const hasPhoi = tpl.config.customerPhoi === true && (tpl.config.versionPhoi ?? []).some((v) => v.mainId === mainId);

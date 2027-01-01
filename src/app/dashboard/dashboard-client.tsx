@@ -14,6 +14,7 @@ import { BaseProductsTab } from "../../../customize-tool/components/base/base-pr
 import { ImportButton } from "../../../customize-tool/components/char/import-button";
 import { StoreSwitch } from "../../../customize-tool/components/store-switch";
 import { CartsTab } from "../../../customize-tool/components/carts-tab";
+import { PhotoTimesTab } from "../../../customize-tool/components/photo-times-tab";
 
 /**
  * The dashboard's tabs (asked 2026-11-07, like Teeinblue): Sản phẩm (what is sold = artwork + product base: mockups,
@@ -21,14 +22,16 @@ import { CartsTab } from "../../../customize-tool/components/carts-tab";
  * products: variants + price, khuôn + phôi) · Thư viện (clipart sets, fonts). The tab is in the address (?tab=…).
  * The store switch (2026-11-10, migration 032): Sản phẩm + Artwork are the picked store's; Product base + Thư viện are
  * shared by every store. Giỏ hàng khách (2026-12-21): every storefront Add to cart, every store.
+ * Thời gian vẽ ảnh (2027-01-02): how long each customer picture took, by image API.
  */
-type DashboardTab = "products" | "artwork" | "bases" | "library" | "carts";
+type DashboardTab = "products" | "artwork" | "bases" | "library" | "carts" | "photos";
 const TABS: Array<[DashboardTab, string]> = [
   ["products", "Sản phẩm"],
   ["artwork", "Artwork"],
   ["bases", "Product base"],
   ["library", "Thư viện"],
   ["carts", "Giỏ hàng khách"],
+  ["photos", "Thời gian vẽ ảnh"],
 ];
 const isTab = (v: string | null): v is DashboardTab => TABS.some(([k]) => k === v);
 
@@ -98,6 +101,8 @@ export function DashboardClient({ profile, isSuperAdmin }: { profile: UserProfil
           <BaseProductsTab admin={admin} />
         ) : tab === "carts" ? (
           <CartsTab />
+        ) : tab === "photos" ? (
+          <PhotoTimesTab />
         ) : (
           <LibraryTab currentUserId={profile.user_id} admin={admin} />
         )}

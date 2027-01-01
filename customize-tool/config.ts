@@ -80,6 +80,7 @@ export const CT_TABLES = {
   renderJobs: "ct_render_jobs",
   carts: "ct_carts",
   prints: "ct_prints",
+  photoLog: "ct_photo_log",
   studioVersions: "ct_studio_versions",
 } as const;
 

@@ -16,13 +16,14 @@ import { drawImage } from "../pack-images";
 import { readImageInfo } from "../image-size";
 import type { ProviderImage } from "./providers";
 import { drawOnRoutes } from "./image-routes";
+import { noteDraw } from "../photo-log";
 
 type DrawStyle = (prompt: string, refs: string[], aspect: string, transparent: boolean) => Promise<{ data: Buffer; mime: string }>;
 
 export const drawStyleOnCpa: DrawStyle = (prompt, refs, aspect, transparent) => drawImage(CT_IMAGE_MODEL, prompt, refs, aspect, "pad", transparent);
 
 const drawStyle: DrawStyle = async (prompt, refs, aspect, transparent) =>
-  (await drawOnRoutes(prompt, refs, aspect, transparent)) ?? drawStyleOnCpa(prompt, refs, aspect, transparent);
+  (await drawOnRoutes(prompt, refs, aspect, transparent)) ?? noteDraw("cpa", CT_IMAGE_MODEL, () => drawStyleOnCpa(prompt, refs, aspect, transparent));
 
 const WHITE_BG = " Show only the subject, whole and centred, on a perfectly flat, solid pure white (#FFFFFF) background: no scenery, no shadow, no frame, no text.";
 const CLEAR_BG = " Show only the subject, whole and centred, on a fully transparent background: no scenery, no shadow, no frame, no text.";

@@ -14,10 +14,13 @@
  */
 
 import type { CtPhotoTask, CtSelection, CtTransform } from "../types";
+import { lastExpect, progressAt } from "./progress";
 
 const STORE_KEY = "flexi2:tasks";
 const EVENT = "flexi2:tasks";
 const POLL_MS = 3500;
+/** Asked this often once the photo is about due, so it shows the moment it is there. */
+const POLL_SOON_MS = 1200;
 const KEEP_MS = 24 * 60 * 60_000;
 export const TASK_PARAM = "flexi2_task";
 
@@ -142,17 +145,20 @@ function byProduct(list: CtStoredTask[]): CtStoredTask[] {
 /** The picture of a finished task: the piece with the photo, else the photo alone. */
 const resultImage = (t: CtStoredTask) => t.task.phoi?.url ?? t.task.photoUrl ?? t.productImage;
 
+/** Seconds the task's photo should take in all. */
+const expectOf = (t: CtStoredTask) => t.task.expect ?? lastExpect();
+
 /**
- * How far a running task looks (0–1), for its moving bar: the server says only the stage, so the bar eases toward the
- * stage's usual end (the style ~30 s, the phôi ~2 min) and never reaches the end before the task does.
+ * How far a running task looks (0–1), for its moving bar: the photo by the seconds the server expects (task.expect,
+ * progress.ts), the phôi eased toward its usual ~2 min; never at the end before the task is.
  */
 export function progressOf(t: CtStoredTask, now = Date.now()): number {
   if (!taskWorking(t.task)) return 1;
   const phoi = t.task.stage === "phoi" || !!t.task.phoiPending;
   const leg = t.bar ?? { at: t.createdAt, from: 0 };
   const el = Math.max(0, now - leg.at);
-  const span = phoi ? 0.97 - leg.from : 0.9 - leg.from;
-  return Math.max(0.04, leg.from + Math.max(0, span) * (1 - Math.exp(-el / (phoi ? 60_000 : 18_000))));
+  if (!phoi) return Math.max(0.04, progressAt(leg.from * 100, expectOf(t) - (leg.at - t.createdAt) / 1000, el / 1000) / 100);
+  return Math.max(0.04, leg.from + Math.max(0, 0.97 - leg.from) * (1 - Math.exp(-el / 60_000)));
 }
 
 // ---------------------------------------------------------------------------------------------------------- poller
@@ -170,7 +176,9 @@ async function pollOnce(t: CtStoredTask): Promise<void> {
     const wasPhoi = t.task.stage === "phoi" || !!t.task.phoiPending;
     const isPhoi = body.task.stage === "phoi" || !!body.task.phoiPending;
     // The phôi starts: the bar goes on from where it is, toward the phôi's longer end.
-    const bar = isPhoi && !wasPhoi ? { at: Date.now(), from: Math.min(0.9, progressOf(t)) } : t.bar;
+    // Another image API took over (task.expect changed): on from where it is too, at the new speed.
+    const turned = isPhoi ? !wasPhoi : body.task.expect !== t.task.expect;
+    const bar = turned ? { at: Date.now(), from: isPhoi ? Math.min(0.9, progressOf(t)) : progressOf(t) } : t.bar;
     updateTask(t.id, { task: body.task, bar });
   } catch {
     // Offline for a moment: asked again on the next round.
@@ -572,16 +580,28 @@ export function startTaskCenter(): void {
   else document.addEventListener("DOMContentLoaded", begin, { once: true });
 
   let busy = false;
+  let asked = 0;
+  /** The photo is about due (and not long overdue). */
+  const due = (t: CtStoredTask) => {
+    const part = (Date.now() - t.createdAt) / 1000 / expectOf(t);
+    return t.task.stage === "style" && part > 0.6 && part < 3;
+  };
   const tick = async () => {
     if (busy || document.hidden) return;
+    const working = loadTasks().filter((t) => taskWorking(t.task));
+    if (!working.length || Date.now() - asked < (working.some(due) ? POLL_SOON_MS : POLL_MS) - 50) return;
     busy = true;
+    asked = Date.now();
     try {
-      await Promise.all(loadTasks().filter((t) => taskWorking(t.task)).map(pollOnce));
+      await Promise.all(working.map(pollOnce));
     } finally {
       busy = false;
     }
   };
-  setInterval(() => void tick(), POLL_MS);
-  document.addEventListener("visibilitychange", () => void tick());
+  setInterval(() => void tick(), 400);
+  document.addEventListener("visibilitychange", () => {
+    asked = 0;
+    void tick();
+  });
   void tick();
 }

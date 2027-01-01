@@ -3,12 +3,14 @@
  * colours, the store's name shimmering ("Cherivia magic"), and (asked 2026-11-25, replacing the "no percentage" wait
  * of 2026-10-28 — customers thought the page had frozen):
  *  - the customer's own photo in the middle, a light sweeping over it and fading toward a sketch, never stretched;
- *  - a percentage bar that runs fast then slower, reaches 90 % at `expect` seconds and then holds under 95 % — it
- *    reaches 100 % only through finish(), i.e. when the real picture is there;
+ *  - a percentage bar that runs nearly evenly to 90 % at `expect` seconds (progress.ts), then creeps — it counts up to
+ *    100 % only through finish(), i.e. when the real picture is there; retime() when the wait turns out otherwise;
  *  - the line under it changes at percentage marks (steps), and after `slowAfter` seconds says "almost there";
  *  - fail(): a plain message and a "Try again" button instead of a wait that never ends.
  * Animates only while shown (requestAnimationFrame stops when hidden), honours prefers-reduced-motion.
  */
+
+import { HOLD, progressAt } from "./progress";
 
 interface Star {
   x: number;
@@ -52,7 +54,9 @@ export interface MagicLoader {
   root: HTMLElement;
   /** Start a wait (the bar from 0 %). */
   show: (wait: MagicWait) => void;
-  /** Real progress is known: the bar is at least this percentage (kept under 95 %). */
+  /** The wait should end in this many seconds from now: the bar goes on from where it is, at the new speed. */
+  retime: (seconds: number) => void;
+  /** Real progress is known: the bar is at least this percentage (kept under 98 %). */
   reach: (percent: number) => void;
   /** The picture is there: the bar runs to 100 %, then resolves (the caller hides it). */
   finish: () => Promise<void>;
@@ -61,10 +65,8 @@ export interface MagicLoader {
   hide: () => void;
 }
 
-/** The bar never passes this before finish(). */
-const HOLD = 95;
-/** How long the bar takes to fill the last bit once the picture is there (ms). */
-const FINISH_MS = 450;
+/** How long the bar takes to count up to 100 once the picture is there: a base, more per missing percent, at most (ms). */
+const FINISH = { base: 300, perPercent: 12, max: 900 };
 
 const STARS = 46;
 /** Stars closer than this (share of the box's smaller side) are joined into constellations. */
@@ -147,14 +149,14 @@ export function createMagicLoader(brand: string): MagicLoader {
   let frame = 0;
   let w = 0;
   let h = 0;
-  /** The wait being shown, when it started (ms, performance.now), its time constant (s) and the bar's last value. */
+  /** The wait being shown, the bar's leg now (since when in ms, from how far in %, seconds to 90 %) and its last value. */
   let wait: MagicWait | null = null;
-  let started = 0;
-  /** When the wait began (the "almost there" line counts from here; reach() moves `started` only). */
+  let leg = { at: 0, from: 0, span: 30 };
+  /** When the wait began (the "almost there" line counts from here; a new leg does not move it). */
   let began = 0;
-  let tau = 30;
   let shown = 0;
   let tick = 0;
+  let counting = 0;
   let onRetry: (() => void) | null = null;
 
   const fitPhoto = () => {
@@ -172,8 +174,6 @@ export function createMagicLoader(brand: string): MagicLoader {
   const watch = typeof ResizeObserver === "function" ? new ResizeObserver(() => fitPhoto()) : null;
   watch?.observe(photoBox);
 
-  /** Seconds → percentage: fast first, slower and slower, 90 % at `expect`, never HOLD. */
-  const curve = (sec: number) => HOLD * (1 - Math.exp(-sec / tau));
   const setBar = (p: number) => {
     shown = p;
     const n = Math.floor(p);
@@ -200,7 +200,7 @@ export function createMagicLoader(brand: string): MagicLoader {
     if (!wait) return;
     const now = performance.now();
     // Never backwards, never HOLD or more.
-    const p = Math.min(HOLD - 0.5, Math.max(shown, curve((now - started) / 1000)));
+    const p = Math.min(HOLD, Math.max(shown, progressAt(leg.from, leg.span, (now - leg.at) / 1000)));
     setBar(p);
     setLine(lineFor(p, (now - began) / 1000));
   };
@@ -329,10 +329,9 @@ export function createMagicLoader(brand: string): MagicLoader {
     root,
     show(next) {
       wait = next;
-      // 90 % at `expect` seconds: HOLD·(1 − e^(−expect/τ)) = 90.
-      tau = Math.max(1, next.expect ?? 90) / Math.log(HOLD / (HOLD - 90));
-      started = performance.now();
-      began = started;
+      began = performance.now();
+      leg = { at: began, from: 0, span: next.expect ?? 30 };
+      window.clearInterval(counting);
       onRetry = null;
       root.classList.remove("is-failed", "is-done");
       error.hidden = true;
@@ -352,20 +351,21 @@ export function createMagicLoader(brand: string): MagicLoader {
         img.src = src;
       }
       stopTick();
-      tick = window.setInterval(update, 200);
+      tick = window.setInterval(update, 100);
       const wasHidden = root.hidden;
       root.hidden = false;
       // The room for the photo is known only once it is on the page.
       requestAnimationFrame(fitPhoto);
       if (wasHidden) startSky();
     },
-    reach(percent) {
+    retime(seconds) {
       if (!wait) return;
-      const p = Math.min(HOLD - 0.5, percent);
-      if (curve((performance.now() - started) / 1000) >= p) return;
-      // Move the start back so the curve is there now (it slows down from here as before).
-      const sec = -tau * Math.log(1 - p / HOLD);
-      started = performance.now() - sec * 1000;
+      update();
+      leg = { at: performance.now(), from: shown, span: Math.max(2, seconds) };
+    },
+    reach(percent) {
+      if (!wait || shown >= percent) return;
+      leg = { ...leg, at: performance.now(), from: Math.min(HOLD, percent) };
       update();
     },
     finish() {
@@ -373,8 +373,23 @@ export function createMagicLoader(brand: string): MagicLoader {
       if (root.hidden || !wait) return Promise.resolve();
       wait = null;
       root.classList.add("is-done");
-      setBar(100);
-      return new Promise((resolve) => window.setTimeout(resolve, reduced ? 0 : FINISH_MS));
+      const from = shown;
+      const ms = reduced ? 0 : Math.min(FINISH.max, FINISH.base + (100 - from) * FINISH.perPercent);
+      const t0 = performance.now();
+      // Counted up, number and bar together: a jump from wherever it stood looks like the page was lying.
+      fillEl.style.transition = "none";
+      return new Promise((resolve) => {
+        const step = () => {
+          const x = ms ? Math.min(1, (performance.now() - t0) / ms) : 1;
+          setBar(from + (100 - from) * (1 - (1 - x) ** 2));
+          if (x < 1) return;
+          window.clearInterval(counting);
+          resolve();
+        };
+        // An interval, not animation frames: those stop in a hidden tab and the picture would never show.
+        window.clearInterval(counting);
+        counting = window.setInterval(step, 30);
+      });
     },
     fail(message, retryLabel, cb) {
       stopTick();
